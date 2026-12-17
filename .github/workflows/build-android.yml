@@ -1,0 +1,83 @@
+name: Compilar APK de Android
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: APK ARMv8, ARMv7, x86-64 y ARM universal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
+        with:
+          flutter-version: '3.47.2'
+          channel: stable
+          cache: true
+
+      - name: Preparar Android SDK y dependencias
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          flutter pub get --enforce-lockfile
+
+      - name: Compilar y verificar los APK
+        id: apks
+        shell: bash
+        run: |
+          version=$(awk '/^version: / { sub(/\+.*/, "", $2); print $2; exit }' pubspec.yaml)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          apk_dir=build/app/outputs/flutter-apk
+          artifact_dir=build/android-artifacts
+          mkdir -p "$artifact_dir"
+
+          flutter build apk --release --no-pub --split-per-abi \
+            --android-project-arg=force-version-code-ignoring-abi=true
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            cp "$apk_dir/app-$abi-release.apk" "$artifact_dir/Manu-Anime-$version-$abi.apk"
+          done
+
+          flutter build apk --release --no-pub --target-platform=android-arm,android-arm64
+          cp "$apk_dir/app-release.apk" "$artifact_dir/Manu-Anime-$version-arm-universal.apk"
+
+          python3 .github/scripts/verify_android_apks.py "$artifact_dir" "$version"
+          for apk in "$artifact_dir"/*.apk; do
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/android-artifacts/Manu-Anime-${{ steps.apks.outputs.version }}-arm64-v8a.apk
+          archive: false
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/android-artifacts/Manu-Anime-${{ steps.apks.outputs.version }}-armeabi-v7a.apk
+          archive: false
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/android-artifacts/Manu-Anime-${{ steps.apks.outputs.version }}-x86_64.apk
+          archive: false
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/android-artifacts/Manu-Anime-${{ steps.apks.outputs.version }}-arm-universal.apk
+          archive: false
+          if-no-files-found: error

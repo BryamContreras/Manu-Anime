@@ -1,0 +1,22 @@
+Manu Anime - Windows native components
+
+Flutter includes the applicable Flutter and Dart package notices in
+data/flutter_assets/NOTICES.Z.
+
+The Windows media_kit plugin loads libmpv as a separate library (libmpv-2.dll).
+The binary comes from the 2023-09-24 media-kit build of libmpv, which uses
+mpv revision 652a1dd and includes FFmpeg built as LGPL version 3 or later.
+
+Binary distribution and source references:
+https://github.com/media-kit/libmpv-win32-video-build/releases/tag/2023-09-24
+https://github.com/media-kit/libmpv-win32-video-build/tree/master
+https://github.com/mpv-player/mpv/tree/652a1dd
+https://github.com/mpv-player/mpv/blob/652a1dd/Copyright
+https://github.com/mpv-player/mpv/blob/652a1dd/LICENSE.LGPL
+https://ffmpeg.org/legal.html
+https://www.gnu.org/licenses/lgpl-3.0.html
+
+ANGLE binaries come from the v1.0.1 distribution used by media_kit.
+ANGLE is provided under the license published by the ANGLE project.
+https://github.com/alexmercerind/flutter-windows-ANGLE-OpenGL-ES/releases/tag/v1.0.1
+https://github.com/google/angle/blob/main/LICENSE

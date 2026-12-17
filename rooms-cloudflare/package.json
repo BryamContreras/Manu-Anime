@@ -1,0 +1,23 @@
+{
+  "name": "manu-anime-cloudflare-rooms",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "wrangler deploy --dry-run",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261208.1",
+    "wrangler": "4.173.1",
+    "ws": "8.23.2"
+  },
+  "dependencies": {
+    "jose": "6.3.1"
+  }
+}

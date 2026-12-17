@@ -1,0 +1,32 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "manu-anime-rooms",
+	"main": "src/worker.js",
+	"compatibility_date": "2026-12-01",
+	"workers_dev": true,
+	"preview_urls": false,
+	"vars": {
+		"AUTH_ORIGIN": "https://manu-anime-rooms.TU-SUBDOMINIO.workers.dev"
+	},
+	"d1_databases": [
+		{
+			"binding": "ACCOUNT_DB",
+			"database_name": "manu-anime-accounts",
+			"database_id": "00000000-0000-0000-0000-000000000000"
+		}
+	],
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "ROOM",
+				"class_name": "Room"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": ["Room"]
+		}
+	]
+}

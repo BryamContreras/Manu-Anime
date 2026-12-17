@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: manu-anime-rooms
+    runtime: node
+    plan: free
+    rootDir: rooms-server
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
