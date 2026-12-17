@@ -1,0 +1,11 @@
+// Flutter's included plugin build otherwise uses only the Gradle Plugin Portal.
+gradle.beforeSettings { settings ->
+    def flutterRoot = System.getenv('FLUTTER_ROOT')
+    if (flutterRoot != null &&
+            settings.settingsDir.canonicalFile == new File(flutterRoot, 'packages/flutter_tools/gradle').canonicalFile) {
+        settings.pluginManagement.repositories {
+            mavenCentral()
+            gradlePluginPortal()
+        }
+    }
+}

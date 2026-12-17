@@ -35,6 +35,12 @@ jobs:
       - name: Obtener dependencias de Flutter
         run: flutter pub get --enforce-lockfile
 
+      - name: Configurar los repositorios del plugin de Flutter
+        run: |
+          gradle_init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$gradle_init_dir"
+          cp .github/scripts/flutter-gradle.init.gradle "$gradle_init_dir/"
+
       - name: Compilar y verificar los APK
         id: apks
         shell: bash
