@@ -18,10 +18,18 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
-        with:
-          channel: stable
-          flutter-version: '3.47.2'
+      - name: Set up Flutter 3.47.2
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'flutter-windows.zip'
+          curl.exe --fail --silent --show-error --retry 3 'https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.47.2-stable.zip' --output $archive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '37934f2128a55d77a38baba12fd611157ed23a47bf7d2b7d17e9e84da118409d') {
+            throw 'Flutter SDK download failed SHA-256 verification'
+          }
+
+          tar.exe -xf $archive -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          (Join-Path $env:RUNNER_TEMP 'flutter/bin') >> $env:GITHUB_PATH
 
       - name: Build Flutter for Windows
         run: |
