@@ -21,16 +21,19 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358'
+          log-accepted-android-sdk-licenses: false
+
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.47.2'
           channel: stable
           cache: true
 
-      - name: Preparar Android SDK y dependencias
-        run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
-          flutter pub get --enforce-lockfile
+      - name: Obtener dependencias de Flutter
+        run: flutter pub get --enforce-lockfile
 
       - name: Compilar y verificar los APK
         id: apks
