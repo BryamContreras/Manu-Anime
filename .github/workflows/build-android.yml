@@ -35,6 +35,9 @@ jobs:
       - name: Obtener dependencias de Flutter
         run: flutter pub get --enforce-lockfile
 
+      - name: Descargar y verificar las bibliotecas del reproductor
+        run: python3 .github/scripts/fetch-media-kit.py android
+
       - name: Configurar los repositorios del plugin de Flutter
         run: |
           gradle_init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"

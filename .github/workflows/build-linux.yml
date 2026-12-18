@@ -26,7 +26,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config \
             libgtk-3-dev libmpv-dev libepoxy-dev libsecret-1-dev rpm patchelf desktop-file-utils \
-            xvfb xauth x11-utils libgl1-mesa-dri dbus-daemon gnome-keyring libsecret-tools
+            xvfb xauth x11-utils libgl1-mesa-dri dbus-daemon gnome-keyring libsecret-tools libglib2.0-bin
 
       - name: Analizar y probar Flutter
         run: |
@@ -49,7 +49,7 @@ jobs:
       - name: Probar la instalación de Ubuntu
         run: |
           sudo apt-get install -y ./build/linux-artifacts/*.deb
-          xvfb-run -a dbus-run-session -- bash .github/scripts/smoke-linux.sh /usr/bin/manu-anime
+          xvfb-run -a bash .github/scripts/smoke-linux.sh /usr/bin/manu-anime
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -61,10 +61,10 @@ jobs:
         run: |
           docker run --rm -v "$PWD/build/linux-artifacts:/packages:ro" \
             -v "$PWD/.github/scripts:/scripts:ro" registry.fedoraproject.org/fedora:44 bash -ec '
-              dnf -y install /packages/*.rpm xorg-x11-server-Xvfb xwininfo mesa-dri-drivers mesa-libGL dbus-daemon gnome-keyring /usr/bin/secret-tool
+              dnf -y install /packages/*.rpm xorg-x11-server-Xvfb xwininfo mesa-dri-drivers mesa-libGL dbus-daemon gnome-keyring /usr/bin/secret-tool /usr/bin/gdbus
               Xvfb :99 -screen 0 1366x768x24 -nolisten tcp &
               sleep 2
-              DISPLAY=:99 dbus-run-session -- bash /scripts/smoke-linux.sh /usr/bin/manu-anime
+              DISPLAY=:99 bash /scripts/smoke-linux.sh /usr/bin/manu-anime
             '
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -31,6 +31,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           (Join-Path $env:RUNNER_TEMP 'flutter/bin') >> $env:GITHUB_PATH
 
+      - name: Download and verify media libraries
+        run: python .github/scripts/fetch-media-kit.py windows
+
       - name: Build Flutter for Windows
         run: |
           flutter pub get --enforce-lockfile
