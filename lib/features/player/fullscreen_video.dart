@@ -396,165 +396,184 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
           child: Material(
             color: Colors.black,
             child: LayoutBuilder(
-              builder: (context, constraints) => Stack(
-                fit: StackFit.expand,
-                children: [
-                  _video(),
-                  Row(
-                    children: [
-                      _side(left: true, height: constraints.maxHeight),
-                      if (_touchControls)
-                        Expanded(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: _tapVideo,
-                            child: const SizedBox.expand(),
-                          ),
-                        )
-                      else
-                        Expanded(
-                          child: Semantics(
-                            button: widget.canControlPlayback,
-                            label: widget.canControlPlayback
-                                ? centerLabel
-                                : null,
-                            onTap: widget.canControlPlayback
-                                ? _togglePlayback
-                                : null,
+              builder: (context, constraints) {
+                final compactVideo =
+                    _touchControls &&
+                    !widget.showHeader &&
+                    constraints.maxHeight < 240;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _video(),
+                    Row(
+                      children: [
+                        _side(left: true, height: constraints.maxHeight),
+                        if (_touchControls)
+                          Expanded(
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
-                              excludeFromSemantics: true,
-                              onTap: _togglePlayback,
-                              child: Center(
-                                child: AnimatedSwitcher(
-                                  duration: transitionDuration,
-                                  child:
-                                      widget.canControlPlayback &&
-                                          !_playing &&
-                                          status == null
-                                      ? const _PlayerCenterIcon(
-                                          icon: Icons.play_arrow_rounded,
-                                        )
-                                      : const SizedBox.shrink(),
+                              onTap: _tapVideo,
+                              child: const SizedBox.expand(),
+                            ),
+                          )
+                        else
+                          Expanded(
+                            child: Semantics(
+                              button: widget.canControlPlayback,
+                              label: widget.canControlPlayback
+                                  ? centerLabel
+                                  : null,
+                              onTap: widget.canControlPlayback
+                                  ? _togglePlayback
+                                  : null,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                excludeFromSemantics: true,
+                                onTap: _togglePlayback,
+                                child: Center(
+                                  child: AnimatedSwitcher(
+                                    duration: transitionDuration,
+                                    child:
+                                        widget.canControlPlayback &&
+                                            !_playing &&
+                                            status == null
+                                        ? const _PlayerCenterIcon(
+                                            icon: Icons.play_arrow_rounded,
+                                          )
+                                        : const SizedBox.shrink(),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
+                        _side(left: false, height: constraints.maxHeight),
+                      ],
+                    ),
+                    if (_touchControls &&
+                        widget.canControlPlayback &&
+                        status == null)
+                      Padding(
+                        padding: EdgeInsets.only(
+                          bottom: compactVideo
+                              ? 88 + MediaQuery.paddingOf(context).bottom
+                              : 0,
                         ),
-                      _side(left: false, height: constraints.maxHeight),
-                    ],
-                  ),
-                  if (_touchControls &&
-                      widget.canControlPlayback &&
-                      status == null)
+                        child: Center(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: _controls(
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _touchButton(
+                                    'Retroceder 10 segundos',
+                                    Icons.replay_10_rounded,
+                                    () => _skip(-_seekSeconds),
+                                  ),
+                                  const SizedBox(width: 14),
+                                  _touchButton(
+                                    centerLabel,
+                                    _playing
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
+                                    _togglePlayback,
+                                    size: 60,
+                                  ),
+                                  const SizedBox(width: 14),
+                                  _touchButton(
+                                    'Avanzar 10 segundos',
+                                    Icons.forward_10_rounded,
+                                    () => _skip(_seekSeconds),
+                                  ),
+                                ],
+                              ),
+                              transitionDuration,
+                            ),
+                          ),
+                        ),
+                      ),
                     Center(
-                      child: _controls(
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _touchButton(
-                              'Retroceder 10 segundos',
-                              Icons.replay_10_rounded,
-                              () => _skip(-_seekSeconds),
-                            ),
-                            const SizedBox(width: 14),
-                            _touchButton(
-                              centerLabel,
-                              _playing
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              _togglePlayback,
-                              size: 60,
-                            ),
-                            const SizedBox(width: 14),
-                            _touchButton(
-                              'Avanzar 10 segundos',
-                              Icons.forward_10_rounded,
-                              () => _skip(_seekSeconds),
-                            ),
-                          ],
+                      child: IgnorePointer(
+                        child: AnimatedSwitcher(
+                          duration: transitionDuration,
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeIn,
+                          transitionBuilder: (child, animation) =>
+                              FadeTransition(
+                                opacity: animation,
+                                child: ScaleTransition(
+                                  scale: Tween(
+                                    begin: .96,
+                                    end: 1.0,
+                                  ).animate(animation),
+                                  child: child,
+                                ),
+                              ),
+                          child: status == null
+                              ? const SizedBox.shrink()
+                              : _PlaybackStatus(
+                                  key: ValueKey(widget.hasError),
+                                  message: status,
+                                  hasError: widget.hasError,
+                                ),
                         ),
+                      ),
+                    ),
+                    if (_notice case final notice?)
+                      Align(
+                        alignment:
+                            status == null ||
+                                notice.alignment != Alignment.center
+                            ? notice.alignment
+                            : const Alignment(0, .6),
+                        child: IgnorePointer(
+                          child: _PlayerNotice(
+                            icon: notice.icon,
+                            text: notice.text,
+                            level: notice.level,
+                          ),
+                        ),
+                      ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: _controls(
+                        widget.showHeader
+                            ? _header(context, constraints.maxWidth)
+                            : const SizedBox.shrink(),
                         transitionDuration,
                       ),
                     ),
-                  Center(
-                    child: IgnorePointer(
-                      child: AnimatedSwitcher(
-                        duration: transitionDuration,
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeIn,
-                        transitionBuilder: (child, animation) => FadeTransition(
-                          opacity: animation,
-                          child: ScaleTransition(
-                            scale: Tween(
-                              begin: .96,
-                              end: 1.0,
-                            ).animate(animation),
-                            child: child,
+                    if (widget.room case final room?
+                        when widget.showRoomMessages)
+                      Positioned(
+                        top: MediaQuery.paddingOf(context).top + 66,
+                        left: 0,
+                        right: 0,
+                        child: IgnorePointer(
+                          child: ListenableBuilder(
+                            key: ObjectKey(room),
+                            listenable: room,
+                            builder: (context, _) => RoomMessageMarquee(
+                              messages: room.messages,
+                              visible: true,
+                            ),
                           ),
                         ),
-                        child: status == null
-                            ? const SizedBox.shrink()
-                            : _PlaybackStatus(
-                                key: ValueKey(widget.hasError),
-                                message: status,
-                                hasError: widget.hasError,
-                              ),
                       ),
-                    ),
-                  ),
-                  if (_notice case final notice?)
-                    Align(
-                      alignment:
-                          status == null || notice.alignment != Alignment.center
-                          ? notice.alignment
-                          : const Alignment(0, .6),
-                      child: IgnorePointer(
-                        child: _PlayerNotice(
-                          icon: notice.icon,
-                          text: notice.text,
-                          level: notice.level,
-                        ),
-                      ),
-                    ),
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: _controls(
-                      widget.showHeader
-                          ? _header(context, constraints.maxWidth)
-                          : const SizedBox.shrink(),
-                      transitionDuration,
-                    ),
-                  ),
-                  if (widget.room case final room? when widget.showRoomMessages)
                     Positioned(
-                      top: MediaQuery.paddingOf(context).top + 66,
+                      bottom: 0,
                       left: 0,
                       right: 0,
-                      child: IgnorePointer(
-                        child: ListenableBuilder(
-                          key: ObjectKey(room),
-                          listenable: room,
-                          builder: (context, _) => RoomMessageMarquee(
-                            messages: room.messages,
-                            visible: true,
-                          ),
-                        ),
+                      child: _controls(
+                        _footer(context, status, compactVideo: compactVideo),
+                        transitionDuration,
                       ),
                     ),
-                  Positioned(
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    child: _controls(
-                      _footer(context, status),
-                      transitionDuration,
-                    ),
-                  ),
-                ],
-              ),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -653,7 +672,11 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
     );
   }
 
-  Widget _footer(BuildContext context, String? status) {
+  Widget _footer(
+    BuildContext context,
+    String? status, {
+    required bool compactVideo,
+  }) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final horizontal = constraints.maxWidth >= 900 ? 28.0 : 12.0;
@@ -664,19 +687,22 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
                   (widget.previousEpisodeWithAd ? 22 : 0) +
                   (widget.nextEpisodeWithAd ? 22 : 0)
             : playWidth;
+        final canSkipOpening =
+            widget.showOpeningSkip &&
+            widget.canControlPlayback &&
+            status == null;
         final compact =
             constraints.maxWidth <
             horizontal * 2 +
                 transportWidth +
                 widget.actions.length * 48 +
+                (compactVideo && canSkipOpening ? 48 : 0) +
                 48 +
                 24;
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (widget.showOpeningSkip &&
-                widget.canControlPlayback &&
-                status == null)
+            if (!compactVideo && canSkipOpening)
               _OpeningSkipAfterStart(
                 key: ValueKey(widget.episodeLabel),
                 player: widget.player,
@@ -710,18 +736,21 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _PlaybackTimeline(
-                        key: ValueKey((
-                          widget.episodeLabel,
-                          widget.canControlPlayback,
-                        )),
-                        player: widget.player,
-                        visible: _controlsVisible,
-                        seek: widget.canControlPlayback ? _seek : null,
-                        onScrubbing: (scrubbing) {
-                          _isScrubbing = scrubbing;
-                          _showControls();
-                        },
+                      SizedBox(
+                        height: compactVideo ? 30 : null,
+                        child: _PlaybackTimeline(
+                          key: ValueKey((
+                            widget.episodeLabel,
+                            widget.canControlPlayback,
+                          )),
+                          player: widget.player,
+                          visible: _controlsVisible,
+                          seek: widget.canControlPlayback ? _seek : null,
+                          onScrubbing: (scrubbing) {
+                            _isScrubbing = scrubbing;
+                            _showControls();
+                          },
+                        ),
                       ),
                       IconButtonTheme(
                         data: IconButtonThemeData(
@@ -765,6 +794,16 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
                                 withAd: widget.nextEpisodeWithAd,
                               ),
                             const Spacer(),
+                            if (compactVideo && canSkipOpening)
+                              _OpeningSkipAfterStart(
+                                key: ValueKey(widget.episodeLabel),
+                                player: widget.player,
+                                child: IconButton(
+                                  tooltip: 'Saltar OP',
+                                  onPressed: _skipOpening,
+                                  icon: const Icon(Icons.fast_forward_rounded),
+                                ),
+                              ),
                             if (widget.actions.isNotEmpty)
                               if (compact)
                                 IconButton(

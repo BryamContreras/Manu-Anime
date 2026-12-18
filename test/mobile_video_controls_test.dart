@@ -28,6 +28,13 @@ void main() {
     testWidgets(
       'mobile video controls toggle and respond to one tap on $platform',
       (tester) async {
+        final compactVideo = platform == TargetPlatform.iOS;
+        if (compactVideo) {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(320, 180);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          addTearDown(tester.view.resetPhysicalSize);
+        }
         final player = Player(platformPlayer: _TestPlayer());
         final controller = _TestVideoController(player);
         addTearDown(controller.notifier.dispose);
@@ -39,6 +46,8 @@ void main() {
               player: player,
               controller: controller,
               title: 'Video',
+              showHeader: !compactVideo,
+              showOpeningSkip: compactVideo,
               onExit: () {},
               onSeek: (position) async => seeks.add(position),
               onTogglePlayback: () async => paused++,
@@ -67,7 +76,10 @@ void main() {
 
         // Tap the middle of the video above the transport buttons.
         final area = tester.getRect(find.byType(FullscreenVideo));
-        final emptySpace = Offset(area.center.dx, area.top + area.height / 3);
+        final emptySpace = Offset(
+          area.center.dx,
+          area.top + (compactVideo ? 8 : area.height / 3),
+        );
         await tester.tapAt(emptySpace);
         await tester.pumpAndSettle();
         expect(pause, findsNothing);
