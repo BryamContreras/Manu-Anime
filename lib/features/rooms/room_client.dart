@@ -286,6 +286,8 @@ class RoomSession extends ChangeNotifier {
   StreamSubscription<dynamic>? _subscription;
   Timer? _retry;
   Completer<void>? _handshake;
+  Completer<void>? _leaveConfirmation;
+  Future<void>? _leaving;
   int? _retrySinceMs;
   int _retryCount = 0;
   int _serverClockOffsetMs = 0;
@@ -472,9 +474,25 @@ class RoomSession extends ChangeNotifier {
     _send({'type': 'ban', 'participantId': participantId});
   }
 
-  Future<void> leave() {
-    if (connected) _send({'type': 'leave'});
-    return _end();
+  Future<void> leave() => _leaving ??= _leave();
+
+  Future<void> _leave() async {
+    if (connected && _socket?.readyState == WebSocket.open) {
+      final confirmation = _leaveConfirmation = Completer<void>();
+      try {
+        _send({'type': 'leave'});
+        // The server closes this connection after receiving a deliberate exit.
+        await confirmation.future.timeout(
+          const Duration(seconds: 3),
+          onTimeout: () {},
+        );
+      } finally {
+        _leaveConfirmation = null;
+        await _end();
+      }
+    } else {
+      await _end();
+    }
   }
 
   @override
@@ -753,6 +771,7 @@ class RoomSession extends ChangeNotifier {
       );
       return;
     }
+    if (_confirmLeave()) return;
     if (!connected || _resumeToken == null) return;
     _rejectVisibilityChange(
       const RoomException('Se interrumpió la conexión con la sala.'),
@@ -796,10 +815,18 @@ class RoomSession extends ChangeNotifier {
     }
   }
 
+  bool _confirmLeave() {
+    final confirmation = _leaveConfirmation;
+    if (confirmation == null) return false;
+    if (!confirmation.isCompleted) confirmation.complete();
+    return true;
+  }
+
   Future<void> _end([String? message]) async {
     if (_status == RoomConnectionStatus.ended) return;
     _status = RoomConnectionStatus.ended;
     _errorMessage = message;
+    _confirmLeave();
     _rejectVisibilityChange(
       RoomException(message ?? 'Se cerró la conexión con la sala.'),
     );

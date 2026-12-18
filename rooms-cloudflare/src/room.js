@@ -492,16 +492,15 @@ export class Room extends DurableObject {
     const peer = socket.deserializeAttachment();
     if (!peer) return;
     const member = peer.token && this.room?.members[peer.token];
+    if (permanent && member?.role === 'host' && member.peerId === peer.id) {
+      await this.closeRoom('El anfitrión cerró la sala.');
+      return;
+    }
     retire(socket);
     if (!member || member.peerId !== peer.id) {
       await this.schedule();
       return;
     }
-    if (member.role === 'host' && permanent) {
-      await this.closeRoom('El anfitrión cerró la sala.');
-      return;
-    }
-
     const now = Date.now();
     let departure;
     member.peerId = null;

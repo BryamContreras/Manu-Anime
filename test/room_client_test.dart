@@ -207,8 +207,11 @@ void main() {
       expect(resume['code'], 'ABCD23EF');
       expect(routeHeaders, [('join', 'ABCD23EF'), ('resume', 'ABCD23EF')]);
 
-      await session.leave();
+      final leaving = session.leave();
       await left.future;
+      expect(session.connected, isTrue);
+      await sockets.last.close(WebSocketStatus.normalClosure);
+      await leaving;
       expect(session.status, RoomConnectionStatus.ended);
     },
   );
