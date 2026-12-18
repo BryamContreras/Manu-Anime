@@ -37,12 +37,13 @@ jobs:
       - name: Compilar IPA sin firma
         if: matrix.platform == 'ios'
         env:
-          GAME_ID: ${{ vars.UNITY_ADS_IOS_GAME_ID }}
-          PLACEMENT: ${{ vars.UNITY_ADS_IOS_REWARDED_PLACEMENT_ID }}
+          GAME_ID: ${{ vars.UNITY_ADS_IOS_GAME_ID || '800542990' }}
+          PLACEMENT: ${{ vars.UNITY_ADS_IOS_REWARDED_PLACEMENT_ID || 'Manu_Anime_IOS' }}
           TEST_MODE: ${{ vars.UNITY_ADS_TEST_MODE || 'true' }}
         run: |
-          if [[ -z "$GAME_ID" || -z "$PLACEMENT" ]]; then
-            echo '::warning::Sin los dos ID de Unity para iOS se usará la promoción de Premium.'
+          if [[ ! "$GAME_ID" =~ ^[0-9]+$ || -z "$PLACEMENT" ]]; then
+            echo '::error::Comprueba el Game ID numérico de iOS y su Placement ID de Rewarded.'
+            exit 1
           fi
           flutter build ios --release --no-codesign --no-pub \
             "--dart-define=UNITY_ADS_IOS_GAME_ID=$GAME_ID" \
@@ -50,11 +51,13 @@ jobs:
             "--dart-define=UNITY_ADS_TEST_MODE=$TEST_MODE"
           app=build/ios/iphoneos/Runner.app
           plutil -lint "$app/Info.plist"
-          lipo -verify_arch arm64 "$app/Runner"
+          lipo "$app/Runner" -verify_arch arm64
           test -f "$app/Frameworks/App.framework/App"
           test -f "$app/Frameworks/Flutter.framework/Flutter"
-          test -f "$app/Frameworks/UnityAds.framework/UnityAds"
-          find "$app" -iname '*mpv*.framework' -print | grep -i mpv
+          # UnityAds is linked statically. Only its resources are copied by CocoaPods.
+          grep -F 'UnityAds (4.22.0)' ios/Podfile.lock
+          LC_ALL=C grep -aFq 'UADSRewardedAd' "$app/Runner"
+          lipo "$app/Frameworks/Mpv.framework/Mpv" -verify_arch arm64
           ipa="build/apple-artifacts/Manu-Anime-$VERSION-iOS-unsigned.ipa"
           mkdir -p build/ios/Payload
           ditto "$app" build/ios/Payload/Runner.app

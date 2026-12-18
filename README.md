@@ -117,7 +117,16 @@ Las cuentas Estándar pueden abrir **Obtener Premium VIP** desde Perfil para con
 
 **Windows** se distribuye sin anuncios ni promoción en Inicio. **Linux y macOS** muestran una promoción propia de Premium VIP durante cinco segundos, con opción de omitirla. Para sustituirla por un video directo de patrocinador configura la variable pública `DESKTOP_AD_VIDEO_URL` con una URL HTTPS. Esta reproducción no genera impresiones de Unity. [Plataformas admitidas por Unity Ads](https://docs.unity.com/en-us/grow/ads/references/faq).
 
-En **iOS** el SDK nativo de Unity Ads se instala con CocoaPods. Configura `UNITY_ADS_IOS_GAME_ID` y `UNITY_ADS_IOS_REWARDED_PLACEMENT_ID` con los datos de la aplicación iOS. Si falta uno, se usa la promoción propia. En **Android**, Actions tiene configurados los dos identificadores públicos del proyecto y permite sustituirlos con `UNITY_ADS_ANDROID_GAME_ID` y `UNITY_ADS_ANDROID_REWARDED_PLACEMENT_ID`.
+Actions incluye los identificadores públicos del proyecto de cada plataforma. En **iOS**, el SDK nativo de Unity Ads se instala con CocoaPods. Puedes cambiar los valores mediante `UNITY_ADS_IOS_GAME_ID` y `UNITY_ADS_IOS_REWARDED_PLACEMENT_ID`. En **Android**, las variables equivalentes son `UNITY_ADS_ANDROID_GAME_ID` y `UNITY_ADS_ANDROID_REWARDED_PLACEMENT_ID`.
+
+En un Mac, para probar Unity Ads en iOS con la misma configuración que Actions, usa el siguiente comando. Sin los dos identificadores, las compilaciones locales de iOS muestran la promoción propia.
+
+```sh
+flutter build ios --release --no-codesign \
+  --dart-define=UNITY_ADS_IOS_GAME_ID=800542990 \
+  --dart-define=UNITY_ADS_IOS_REWARDED_PLACEMENT_ID=Manu_Anime_IOS \
+  --dart-define=UNITY_ADS_TEST_MODE=true
+```
 
 Las variables de compilación se configuran en **Settings → Secrets and variables → Actions → Variables** o localmente mediante `--dart-define=NOMBRE=valor`. Los valores se incluyen en el binario. No introduzcas credenciales, API keys ni enlaces privados. `UNITY_ADS_TEST_MODE` vale `true` por defecto en ambas plataformas móviles.
 
