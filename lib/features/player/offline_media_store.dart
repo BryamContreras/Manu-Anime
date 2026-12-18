@@ -131,6 +131,7 @@ class OfflineMediaStore {
   static const _posterFileName = 'poster.img';
   static const _episodeFileName = 'episode.img';
   static const _artworkLimit = 2 * 1024 * 1024;
+  static final _videoId = RegExp(r'^video-[a-zA-Z0-9]+$');
   static const _extensions = {
     'mp4',
     'mkv',
@@ -255,8 +256,7 @@ class OfflineMediaStore {
   }
 
   bool _validVideo(OfflineVideo video) =>
-      RegExp(r'^video-[a-zA-Z0-9]+$').hasMatch(video.id) &&
-      _extensions.contains(video.extension);
+      _videoId.hasMatch(video.id) && _extensions.contains(video.extension);
 
   Future<File> fileFor(OfflineVideo video) async {
     if (!_validVideo(video)) {
@@ -272,7 +272,7 @@ class OfflineMediaStore {
   }
 
   Future<String?> pathForId(String id) async {
-    if (!RegExp(r'^video-[a-zA-Z0-9]+$').hasMatch(id)) return null;
+    if (!_videoId.hasMatch(id)) return null;
     await _lastWrite;
     final raw = await _preferences.getString('$_prefix$id');
     if (raw == null) return null;
@@ -283,6 +283,8 @@ class OfflineMediaStore {
       if (video.id != id || !_validVideo(video)) return null;
       final file = await fileFor(video);
       return await file.length() == video.bytes ? file.path : null;
+    } on MissingPlatformDirectoryException {
+      return null;
     } on FileSystemException {
       return null;
     } on FormatException {

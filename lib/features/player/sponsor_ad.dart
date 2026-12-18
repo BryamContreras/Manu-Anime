@@ -70,8 +70,9 @@ class _SponsorAdState extends State<SponsorAd> {
   }
 
   void _finish() {
-    if (_closed || !mounted || ModalRoute.of(context)?.isCurrent != true)
+    if (_closed || !mounted || ModalRoute.of(context)?.isCurrent != true) {
       return;
+    }
     _closed = true;
     Navigator.of(context).pop(true);
   }

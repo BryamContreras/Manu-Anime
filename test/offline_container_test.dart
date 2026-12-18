@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:manu_anime/features/player/offline_media_store.dart';
 import 'package:manu_anime/features/player/playback_store.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -93,4 +94,39 @@ void main() {
     expect(await source.exists(), isTrue);
     expect(await media.pathForId('../film.mp4'), isNull);
   });
+
+  test(
+    'missing iOS private directory does not prevent reading settings',
+    () async {
+      final original = SharedPreferencesAsyncPlatform.instance;
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        SharedPreferencesAsyncPlatform.instance = original;
+      });
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.withData({
+            'manu.offline.v1.video-A1': jsonEncode({
+              'id': 'video-A1',
+              'title': 'Film',
+              'extension': 'mp4',
+              'bytes': 1,
+              'savedAt': 1,
+            }),
+          });
+      var directoryCalls = 0;
+      final media = OfflineMediaStore(
+        documentsDirectory: () async {
+          directoryCalls++;
+          throw MissingPlatformDirectoryException('No private container');
+        },
+      );
+      final playback = PlaybackStore(offlineMedia: media);
+      expect(await playback.autoNextEpisodeEnabled(), isTrue);
+      expect((await media.list()).single.id, 'video-A1');
+      expect(directoryCalls, 0);
+      expect(await media.pathForId('video-A1'), isNull);
+      expect(directoryCalls, 1);
+    },
+  );
 }

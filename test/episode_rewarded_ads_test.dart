@@ -13,6 +13,10 @@ void main() {
   const placementId = String.fromEnvironment(
     'UNITY_ADS_ANDROID_REWARDED_PLACEMENT_ID',
   );
+  const iosGame = String.fromEnvironment('UNITY_ADS_IOS_GAME_ID');
+  const iosPlacement = String.fromEnvironment(
+    'UNITY_ADS_IOS_REWARDED_PLACEMENT_ID',
+  );
   const testMode = bool.fromEnvironment(
     'UNITY_ADS_TEST_MODE',
     defaultValue: true,
@@ -33,17 +37,44 @@ void main() {
     );
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     expect(EpisodeRewardedAds.enabled, isTrue);
-    const iosGame = String.fromEnvironment('UNITY_ADS_IOS_GAME_ID');
-    const iosPlacement = String.fromEnvironment(
-      'UNITY_ADS_IOS_REWARDED_PLACEMENT_ID',
-    );
     expect(
       EpisodeRewardedAds.usesUnity,
       iosGame.trim().isNotEmpty && iosPlacement.trim().isNotEmpty,
     );
   });
 
-  test('only accepts public HTTPS sponsor URLs', () {
+  testWidgets('iOS uses its own placement or the local promotion', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return 'earned';
+    });
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    final result = EpisodeRewardedAds.present(
+      tester.element(find.byType(Scaffold)),
+    );
+    await tester.pump();
+    if (iosGame.trim().isEmpty || iosPlacement.trim().isEmpty) {
+      expect(calls, isEmpty);
+      expect(find.text('Manu Anime Premium VIP'), findsOneWidget);
+      await tester.tap(find.text('Omitir'));
+    } else {
+      expect(calls.single.method, 'show');
+      expect(calls.single.arguments, {
+        'gameId': iosGame.trim(),
+        'placementId': iosPlacement.trim(),
+        'testMode': testMode,
+      });
+    }
+    await tester.pumpAndSettle();
+    expect(await result, isTrue);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  test('only accepts HTTPS sponsor URLs without credentials', () {
     expect(SponsorAd.videoUri('file:///etc/file.mp4'), isNull);
     expect(SponsorAd.videoUri('http://example.org/file.mp4'), isNull);
     expect(

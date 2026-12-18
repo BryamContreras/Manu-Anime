@@ -1,6 +1,6 @@
 # Manu Anime
 
-Aplicación de Flutter para explorar anime, continuar reproducciones y ver videos. Incluye runners para Windows y Android.
+Aplicación de Flutter para explorar anime, continuar reproducciones y ver videos en Android, iOS, Windows, Linux y macOS.
 
 ## Ejecutar en Windows
 
@@ -23,7 +23,7 @@ El APK queda en `build/app/outputs/flutter-apk/app-release.apk`. La configuraci�
 
 ## Compilaciones en GitHub Actions
 
-El workflow **Compilar aplicaciones** se ejecuta con los cambios en `main` y también se puede iniciar manualmente desde **Actions**. Al terminar, la sección **Artifacts** de la ejecución contiene cuatro APK y el instalador de Windows x64.
+El workflow **Compilar aplicaciones** se ejecuta con los cambios en `main` y también se puede iniciar manualmente desde **Actions** seleccionando la rama. Los paquetes se descargan en **Artifacts**. El workflow no crea releases ni prereleases.
 
 | Archivo | Compatibilidad |
 | --- | --- |
@@ -32,8 +32,34 @@ El workflow **Compilar aplicaciones** se ejecuta con los cambios en `main` y tam
 | APK x86 de 64 bits | `x86_64` |
 | APK universal ARM | `arm64-v8a` y `armeabi-v7a` |
 | Instalador `.exe` | Windows x64. Crea un acceso en Inicio y ofrece una casilla para añadirlo al escritorio. |
+| `iOS-unsigned.ipa` | iPhone y iPad con iOS 15 o posterior. Requiere firma antes de instalar. |
+| `macOS.zip` | Aplicación para macOS 12 o posterior con firma ad hoc y sin notarización. |
+| `amd64.deb` | Ubuntu 24.04 y Debian con GTK 3 y libmpv 2 en x64. |
+| `x86_64.rpm` | Fedora x64 con GTK 3 y mpv-libs. |
 
 Flutter admite `x86_64` para Android de escritorio o emuladores compatibles. Los APK de prueba de una misma ejecución comparten certificado de depuración. Para actualizar una instalación existente, Android requiere que ambas compilaciones usen el mismo certificado. [Arquitecturas de Flutter](https://docs.flutter.dev/deployment/android#what-are-the-supported-target-architectures) · [Firma de aplicaciones Android](https://developer.android.com/studio/publish/app-signing).
+
+### iOS y macOS
+
+Se necesita macOS con Xcode y CocoaPods. Después de `flutter pub get --enforce-lockfile`, usa `flutter build ios --release --no-codesign` o `flutter build macos --release`. Los pasos para empaquetar y verificar la estructura están en [build-apple.yml](.github/workflows/build-apple.yml).
+
+El IPA contiene `Payload/Runner.app`. Al firmar con GBox, conserva el identificador de la aplicación y el equipo de firma entre actualizaciones siempre que sea posible. Instala encima de la versión anterior para conservar los datos. Una instalación limpia o un cambio de identidad pueden dejar la biblioteca anterior fuera del alcance de la app.
+
+En iOS los videos y las miniaturas se guardan en `Documents/Manu-Anime` dentro del contenedor privado de la aplicación. El historial guarda el identificador de cada descarga. Al abrir una entrada antigua se resuelve su ubicación actual y se sustituye la ruta absoluta guardada. También se buscan las copias anteriores en `Application Support/videos`. Las demás plataformas usan el directorio de soporte de la aplicación. Un cambio de ruta no permite recuperar archivos eliminados.
+
+### Linux
+
+Para instalar usa `sudo apt install ./Manu-Anime-*-amd64.deb` o `sudo dnf install ./Manu-Anime-*-x86_64.rpm`. Abre **Manu Anime** desde el menú o ejecuta `manu-anime`. Para recordar la sesión se necesita un servicio de secretos de escritorio como GNOME Keyring.
+
+Para generar ambos paquetes en Ubuntu x64, instala las dependencias de [build-linux.yml](.github/workflows/build-linux.yml) y ejecuta lo siguiente desde la raíz del repositorio.
+
+```sh
+flutter pub get --enforce-lockfile
+flutter build linux --release --no-pub
+bash .github/scripts/package-linux.sh
+```
+
+Los paquetes quedan en `build/linux-artifacts`. Actions comprueba que la aplicación abre su ventana en Ubuntu y en un contenedor de Fedora.
 
 ## Catálogo y reproducción
 
@@ -85,7 +111,32 @@ Desde **Iniciar sesión** puedes abrir el acceso con Google en tu navegador. En 
 
 **Mi cuenta** muestra el plan guardado en Cloudflare. Las cuentas comienzan con el plan Estándar y el servicio admite también el plan Premium.
 
-Las cuentas Estándar pueden abrir **Obtener Premium VIP** desde Perfil para consultar los beneficios y acceder a Ko-fi. En Inicio aparece una invitación que puedes cerrar desde la propia tarjeta.
+Las cuentas Estándar pueden abrir **Obtener Premium VIP** desde Perfil para consultar los beneficios y acceder a Ko-fi. Las personas sin sesión y las cuentas Estándar ven en Inicio una invitación que pueden abrir para ir a Perfil o cerrar desde la propia tarjeta.
+
+## Publicidad
+
+**Windows** se distribuye sin anuncios ni promoción en Inicio. **Linux y macOS** muestran una promoción propia de Premium VIP durante cinco segundos, con opción de omitirla. Para sustituirla por un video directo de patrocinador configura la variable pública `DESKTOP_AD_VIDEO_URL` con una URL HTTPS. Esta reproducción no genera impresiones de Unity. [Plataformas admitidas por Unity Ads](https://docs.unity.com/en-us/grow/ads/references/faq).
+
+En **iOS** el SDK nativo de Unity Ads se instala con CocoaPods. Configura `UNITY_ADS_IOS_GAME_ID` y `UNITY_ADS_IOS_REWARDED_PLACEMENT_ID` con los datos de la aplicación iOS. Si falta uno, se usa la promoción propia. En **Android**, Actions tiene configurados los dos identificadores públicos del proyecto y permite sustituirlos con `UNITY_ADS_ANDROID_GAME_ID` y `UNITY_ADS_ANDROID_REWARDED_PLACEMENT_ID`.
+
+Las variables de compilación se configuran en **Settings → Secrets and variables → Actions → Variables** o localmente mediante `--dart-define=NOMBRE=valor`. Los valores se incluyen en el binario. No introduzcas credenciales, API keys ni enlaces privados. `UNITY_ADS_TEST_MODE` vale `true` por defecto en ambas plataformas móviles.
+
+### Compilación local de Android
+
+Manu Anime usa directamente el SDK de Unity Ads. En el [panel de Unity Ads Monetization](https://docs.unity.com/en-us/grow/ads/process-overview), copia el **Game ID** de Android y el **Placement ID** de un anuncio **Rewarded** habilitado para integración directa. Usa los identificadores del proyecto de Manu Anime asociado a `app.manuanime.manu_anime`.
+
+Compila el APK de prueba para ARMv7 y ARM64 con estos valores:
+
+```powershell
+flutter build apk --release --target-platform android-arm,android-arm64 `
+  --dart-define=UNITY_ADS_ANDROID_GAME_ID=TU_GAME_ID_DE_ANDROID `
+  --dart-define=UNITY_ADS_ANDROID_REWARDED_PLACEMENT_ID=TU_PLACEMENT_ID `
+  --dart-define=UNITY_ADS_TEST_MODE=true
+```
+
+Las compilaciones locales de Android sin ambos identificadores tienen desactivados los anuncios. Antes de usar `UNITY_ADS_TEST_MODE=false`, confirma con Unity que la ubicación sea compatible con el SDK directo y que admita el canal de distribución elegido. El APK público necesita una firma de producción. [Integración y ubicaciones de Unity Ads](https://docs.unity.com/en-us/grow/ads/mediation/unity-ads-in-mediation) · [Estado de Waterfall](https://docs.unity.com/en-us/grow/dashboard/waterfalls)
+
+Cuando hay publicidad habilitada, se ofrece a invitados y cuentas Estándar al elegir un servidor. Completar un anuncio habilita ese episodio durante la visita al reproductor. Si el servicio no entrega un anuncio, la reproducción continúa. Las cuentas Premium, las salas, las descargas y el avance automático quedan fuera de este flujo.
 
 ## Ilustración
 

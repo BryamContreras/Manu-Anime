@@ -47,6 +47,7 @@ Summary: Manu Anime desktop player
 License: LicenseRef-Manu-Anime
 ExclusiveArch: x86_64
 Requires: gtk3, mpv-libs, libsecret, libepoxy, libstdc++, xdg-utils
+Recommends: gnome-keyring
 AutoReqProv: no
 
 %description
@@ -81,6 +82,7 @@ Section: video
 Priority: optional
 Maintainer: Manu Anime <noreply@users.noreply.github.com>
 Depends: libgtk-3-0, libmpv2, libsecret-1-0, libepoxy0, libstdc++6, xdg-utils
+Recommends: gnome-keyring
 Description: Manu Anime desktop player with synchronized viewing rooms
 EOF
 debfile="$out/Manu-Anime-$version-amd64.deb"
