@@ -144,6 +144,11 @@ void main() {
 
     expect(displayedColors().brightness, Brightness.dark);
     expect(displayedColors().primary, AccentColor.pink.swatch);
+    expect(displayedColors().surface.r, displayedColors().surface.g);
+    expect(
+      displayedColors().surface.b - displayedColors().surface.r,
+      lessThan(.02),
+    );
     for (final accent in AccentColor.values) {
       final swatch = find.byTooltip(accent.label);
       expect(swatch, findsOneWidget);
@@ -219,10 +224,15 @@ void main() {
       ManuAnimeApp(repository: _EmptyCatalog(), appearance: appearance),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(NavigationBar), findsOneWidget);
+    final nav = find.byType(NavigationBar);
+    expect(nav, findsOneWidget);
+    final bar = tester.widget<NavigationBar>(nav);
+    expect(bar.labelBehavior, NavigationDestinationLabelBehavior.alwaysShow);
+    expect(bar.height, 60);
+    expect(bar.backgroundColor?.a, lessThan(1));
     expect(
-      tester.widget<NavigationBar>(find.byType(NavigationBar)).labelBehavior,
-      NavigationDestinationLabelBehavior.alwaysShow,
+      find.ancestor(of: nav, matching: find.byType(BackdropFilter)),
+      findsOneWidget,
     );
     expect(find.byType(NavigationRail), findsNothing);
     expect(find.byTooltip('Buscar anime'), findsNothing);

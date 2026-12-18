@@ -392,7 +392,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                 horizontalPadding,
                 30,
                 horizontalPadding,
-                32,
+                32 +
+                    (widget.embedded
+                        ? MediaQuery.paddingOf(context).bottom
+                        : 0),
               ),
               children: [
                 if (widget.embedded) ...[

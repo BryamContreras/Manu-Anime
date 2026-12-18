@@ -82,14 +82,18 @@ class AppearanceSettings extends ChangeNotifier {
     if (brightness == Brightness.dark) {
       return scheme.copyWith(
         primary: swatch,
-        surface: const Color(0xFF0C111C),
-        surfaceContainerLow: const Color(0xFF101624),
-        surfaceContainer: const Color(0xFF131A28),
-        surfaceContainerHigh: const Color(0xFF1C2535),
-        outline: const Color(0xFF30394A),
-        outlineVariant: const Color(0xFF252E3F),
-        onSurface: const Color(0xFFEDF1F8),
-        onSurfaceVariant: const Color(0xFFA6B2C6),
+        surface: const Color(0xFF0C0C0E),
+        surfaceDim: const Color(0xFF0C0C0E),
+        surfaceBright: const Color(0xFF333336),
+        surfaceContainerLowest: const Color(0xFF08080A),
+        surfaceContainerLow: const Color(0xFF121214),
+        surfaceContainer: const Color(0xFF18181B),
+        surfaceContainerHigh: const Color(0xFF222225),
+        surfaceContainerHighest: const Color(0xFF2B2B2E),
+        outline: const Color(0xFF454549),
+        outlineVariant: const Color(0xFF2E2E32),
+        onSurface: const Color(0xFFF0F0F2),
+        onSurfaceVariant: const Color(0xFFB5B5BB),
       );
     }
 

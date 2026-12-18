@@ -481,6 +481,9 @@ class _DetailHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final typography = Theme.of(context).textTheme;
+    final backdrop = scheme.brightness == Brightness.dark
+        ? scheme.surface
+        : const Color(0xFF101726);
     final actions = FutureBuilder(
       future: continuation,
       builder: (context, snapshot) => _DetailActions(
@@ -504,18 +507,18 @@ class _DetailHeader extends StatelessWidget {
                   alignment: Alignment.topCenter,
                 ),
               ),
-              const Positioned.fill(
+              Positioned.fill(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.bottomLeft,
                       end: Alignment.topRight,
                       colors: [
-                        Color(0xFF101726),
-                        Color(0xF5101726),
-                        Color(0x60101726),
+                        backdrop,
+                        backdrop.withValues(alpha: .96),
+                        backdrop.withValues(alpha: .38),
                       ],
-                      stops: [0, .51, 1],
+                      stops: const [0, .51, 1],
                     ),
                   ),
                 ),

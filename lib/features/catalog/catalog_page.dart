@@ -17,6 +17,7 @@ class CatalogView extends StatefulWidget {
     required this.repository,
     required this.checkEpisodeSources,
     required this.onOpenAnime,
+    this.homeBanner,
     this.continueWatching,
     this.searchFocusRequest = 0,
     this.active = true,
@@ -27,6 +28,7 @@ class CatalogView extends StatefulWidget {
   final CatalogRepository repository;
   final CheckCatalogEpisode checkEpisodeSources;
   final ValueChanged<Anime> onOpenAnime;
+  final Widget? homeBanner;
   final Widget? continueWatching;
   final int searchFocusRequest;
   final bool active;
@@ -180,7 +182,12 @@ class _CatalogViewState extends State<CatalogView>
         final margin = constraints.maxWidth < 620 ? 16.0 : 32.0;
         return SingleChildScrollView(
           key: PageStorageKey(widget.section),
-          padding: EdgeInsets.fromLTRB(margin, 12, margin, 34),
+          padding: EdgeInsets.fromLTRB(
+            margin,
+            12,
+            margin,
+            34 + MediaQuery.paddingOf(context).bottom,
+          ),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1440),
@@ -205,6 +212,7 @@ class _CatalogViewState extends State<CatalogView>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ?widget.homeBanner,
         if (widget.continueWatching case final resume?) ...[
           resume,
           const SizedBox(height: 18),
@@ -370,10 +378,10 @@ class _CatalogViewState extends State<CatalogView>
                   return index == -1 ? null : index;
                 },
                 gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 200,
-                  childAspectRatio: .59,
+                  maxCrossAxisExtent: CatalogPosterCard.exploreMaxCrossAxisExtent,
+                  childAspectRatio: CatalogPosterCard.exploreCardAspectRatio,
                   mainAxisSpacing: 19,
-                  crossAxisSpacing: 16,
+                  crossAxisSpacing: CatalogPosterCard.exploreCrossAxisSpacing,
                 ),
                 itemBuilder: (context, index) {
                   final anime = visibleItems[index];
@@ -478,11 +486,7 @@ class _PosterShelf extends StatelessWidget {
             }
             return LayoutBuilder(
               builder: (context, constraints) {
-                final width = switch (constraints.maxWidth) {
-                  < 430 => 132.0,
-                  < 800 => 152.0,
-                  _ => 174.0,
-                };
+                final width = CatalogPosterCard.shelfWidth(constraints.maxWidth);
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -502,7 +506,7 @@ class _PosterShelf extends StatelessWidget {
                         ],
                       ),
                     PosterCarousel(
-                      height: width / .6,
+                      height: width / CatalogPosterCard.exploreCardAspectRatio,
                       itemWidth: width,
                       itemCount: anime.length,
                       itemBuilder: (context, index) {

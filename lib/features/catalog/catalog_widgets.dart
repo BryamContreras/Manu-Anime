@@ -62,12 +62,17 @@ class CatalogPosterCard extends StatelessWidget {
     required this.subtitle,
     this.caption,
     this.compact = false,
+    this.coverAspectRatio = .70,
+    this.imageCacheWidth,
+    this.fallbackPosterUrl,
     this.onTap,
     this.posterOverlays = const [],
     super.key,
   });
 
-  static const _coverRatio = .70;
+  static const exploreMaxCrossAxisExtent = 200.0;
+  static const exploreCrossAxisSpacing = 16.0;
+  static const exploreCardAspectRatio = .59;
   static const _compactSpacing = 7.0;
   static const _summarySpacing = 4.0;
   static const _radius = BorderRadius.all(Radius.circular(13));
@@ -77,6 +82,9 @@ class CatalogPosterCard extends StatelessWidget {
   final String subtitle;
   final String? caption;
   final bool compact;
+  final double coverAspectRatio;
+  final int? imageCacheWidth;
+  final String? fallbackPosterUrl;
   final VoidCallback? onTap;
   final List<Widget> posterOverlays;
 
@@ -89,7 +97,11 @@ class CatalogPosterCard extends StatelessWidget {
           .copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
 
   /// Height of a compact tile with a single metadata line in a lazy list.
-  static double compactHeight(BuildContext context, double width) {
+  static double compactHeight(
+    BuildContext context,
+    double width, {
+    double coverAspectRatio = .70,
+  }) {
     double lineHeight(TextStyle style) {
       final painter = TextPainter(
         text: TextSpan(text: 'Ág', style: style),
@@ -102,12 +114,24 @@ class CatalogPosterCard extends StatelessWidget {
       return height;
     }
 
-    return width / _coverRatio +
+    return width / coverAspectRatio +
         _compactSpacing +
         lineHeight(_titleStyle(context)) +
         _summarySpacing +
         lineHeight(_detailStyle(context)) +
         2;
+  }
+
+  static double shelfWidth(double availableWidth) {
+    final columns =
+        (availableWidth / (exploreMaxCrossAxisExtent + exploreCrossAxisSpacing))
+            .ceil()
+            .clamp(1, double.infinity);
+    final exploreWidth =
+        (availableWidth - (columns - 1) * exploreCrossAxisSpacing) / columns;
+    return ((exploreWidth + exploreMaxCrossAxisExtent) / 2)
+        .clamp(1, availableWidth.clamp(1, exploreMaxCrossAxisExtent))
+        .toDouble();
   }
 
   @override
@@ -117,13 +141,17 @@ class CatalogPosterCard extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          AnimeArtwork(url: posterUrl),
+          AnimeArtwork(
+            url: posterUrl,
+            fallbackUrl: fallbackPosterUrl,
+            cacheWidth: imageCacheWidth,
+          ),
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [Colors.transparent, Color(0x55060A12)],
+                colors: [Colors.transparent, Color(0x5508090B)],
                 stops: [.72, 1],
               ),
             ),
@@ -146,7 +174,7 @@ class CatalogPosterCard extends StatelessWidget {
             mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
             children: [
               if (compact)
-                AspectRatio(aspectRatio: _coverRatio, child: cover)
+                AspectRatio(aspectRatio: coverAspectRatio, child: cover)
               else
                 Expanded(child: cover),
               SizedBox(height: compact ? _compactSpacing : 10),
@@ -192,7 +220,7 @@ class CatalogPosterBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: const Color(0xE5141B29),
+      color: const Color(0xE51A1B1E),
       borderRadius: BorderRadius.circular(7),
     ),
     child: Padding(
@@ -213,12 +241,16 @@ class AnimeArtwork extends StatelessWidget {
     required this.url,
     this.fit = BoxFit.cover,
     this.alignment = Alignment.center,
+    this.fallbackUrl,
+    this.cacheWidth,
     super.key,
   });
 
   final String? url;
   final BoxFit fit;
   final Alignment alignment;
+  final String? fallbackUrl;
+  final int? cacheWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -227,28 +259,37 @@ class AnimeArtwork extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF28344C), Color(0xFF121A2B)],
+          colors: [Color(0xFF2C2D31), Color(0xFF17181B)],
         ),
       ),
       child: Center(
         child: Icon(
           Icons.movie_filter_outlined,
           size: 31,
-          color: Color(0xFFA6B2C6),
+          color: Color(0xFFB4B5BC),
         ),
       ),
     );
     final image = url;
     if (image == null || image.isEmpty) return fallback;
+    final placeholder = fallbackUrl == null || fallbackUrl == image
+        ? fallback
+        : AnimeArtwork(
+            url: fallbackUrl,
+            fit: fit,
+            alignment: alignment,
+            cacheWidth: cacheWidth,
+          );
     return Image.network(
       image,
       fit: fit,
       alignment: alignment,
+      cacheWidth: cacheWidth,
       excludeFromSemantics: true,
-      errorBuilder: (_, _, _) => fallback,
+      errorBuilder: (_, _, _) => placeholder,
       frameBuilder: (context, child, frame, loaded) {
         if (loaded || frame != null) return child;
-        return fallback;
+        return placeholder;
       },
     );
   }

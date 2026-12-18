@@ -7,9 +7,15 @@ import '../../data/catalog.dart';
 import '../appearance/glass_popups.dart';
 import 'catalog_availability.dart';
 import 'catalog_widgets.dart';
+import 'poster_carousel.dart';
 
 typedef _AiringKey = (int, int, DateTime);
 typedef _SourceKey = (_AiringKey, int);
+typedef _DailySchedule = ({
+  DateTime day,
+  List<ScheduleItem> items,
+  bool failed,
+});
 
 _AiringKey _airingKey(ScheduleItem item) =>
     (item.airing.taizenId, item.airing.episode, item.airing.date);
@@ -34,36 +40,37 @@ class AiringCalendar extends StatefulWidget {
 
 class _AiringCalendarState extends State<AiringCalendar> {
   final _availability = CatalogAvailability<_SourceKey>();
+  final _dayRequests = <DateTime, Future<_DailySchedule>>{};
   late DateTime _checkedAt;
   late DateTime _weekStart;
-  late DateTime _day;
-  late Future<SchedulePage> _results;
-  int _page = 1;
+  DateTime? _day;
+  late Future<List<_DailySchedule>> _results;
 
   @override
   void initState() {
     super.initState();
     _checkedAt = DateTime.now();
-    _weekStart = _day = DateUtils.dateOnly(_checkedAt);
-    _results = widget.repository.schedule(day: _day);
-    _scan();
+    _weekStart = DateUtils.dateOnly(_checkedAt);
+    _loadSelection();
   }
 
   @override
   void didUpdateWidget(AiringCalendar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.repository != oldWidget.repository) {
+      _dayRequests.clear();
       _availability.reset();
-      _results = widget.repository.schedule(day: _day, page: _page);
-      _scan();
+      _loadSelection();
     } else if (widget.checkEpisodeSources != oldWidget.checkEpisodeSources) {
       _availability.reset();
       _scan();
     } else if (widget.active != oldWidget.active) {
-      if (widget.active) {
+      if (!widget.active) {
+        _availability.pause();
+      } else if (DateUtils.isSameDay(_weekStart, DateTime.now())) {
         _scan();
       } else {
-        _availability.pause();
+        _loadSelection(refresh: true);
       }
     }
   }
@@ -77,23 +84,64 @@ class _AiringCalendarState extends State<AiringCalendar> {
   DateTime _dateAt(int index) =>
       DateTime(_weekStart.year, _weekStart.month, _weekStart.day + index);
 
-  void _load({DateTime? day, int page = 1, bool refresh = false}) {
+  void _selectDay(DateTime? day) {
+    if (day == _day) return;
     setState(() {
-      if (refresh) _weekStart = DateUtils.dateOnly(DateTime.now());
-      final nextDay = day ?? _day;
-      final outsideWeek =
-          nextDay.isBefore(_weekStart) || !nextDay.isBefore(_dateAt(7));
-      _day = outsideWeek ? _weekStart : nextDay;
-      _page = outsideWeek ? 1 : page;
-      _results = widget.repository.schedule(
-        day: _day,
-        page: _page,
-        refresh: refresh,
-      );
-      _availability.reset();
-      _scan();
+      _day = day;
+      _loadSelection();
     });
   }
+
+  void _loadSelection({bool refresh = false}) {
+    if (refresh) {
+      final previousStart = _weekStart;
+      _weekStart = DateUtils.dateOnly(DateTime.now());
+      if (_day case final day?
+          when day == previousStart ||
+              day.isBefore(_weekStart) ||
+              !day.isBefore(_dateAt(7))) {
+        _day = _weekStart;
+      }
+      _dayRequests.clear();
+      _availability.reset();
+    }
+    final days = _day == null
+        ? List.generate(7, _dateAt, growable: false)
+        : [_day!];
+    final repository = widget.repository;
+    _results = Future.wait([
+      for (final (index, day) in days.indexed)
+        _dayRequests.putIfAbsent(
+          day,
+          () => _loadDay(repository, day, refresh: refresh && index == 0),
+        ),
+    ]);
+    _scan();
+  }
+
+  Future<_DailySchedule> _loadDay(
+    CatalogRepository repository,
+    DateTime day, {
+    required bool refresh,
+  }) async {
+    final items = <ScheduleItem>[];
+    try {
+      var page = await repository.schedule(day: day, refresh: refresh);
+      items.addAll(page.items);
+      while (page.hasNextPage) {
+        page = await repository.schedule(day: day, page: page.page + 1);
+        items.addAll(page.items);
+      }
+    } on Exception {
+      return (day: day, items: items, failed: true);
+    }
+    return (day: day, items: items, failed: false);
+  }
+
+  void _retryDay(DateTime day) => setState(() {
+    _dayRequests.remove(day);
+    _loadSelection();
+  });
 
   _SourceKey _sourceKey(ScheduleItem item, DateTime at) => (
     _airingKey(item),
@@ -101,14 +149,16 @@ class _AiringCalendarState extends State<AiringCalendar> {
   );
 
   Iterable<CatalogSourceCandidate<_SourceKey>> _candidates(
-    SchedulePage page,
+    List<_DailySchedule> days,
     DateTime at,
   ) sync* {
-    for (final item in page.items) {
-      final anime = item.anime;
-      if (anime == null || anime.status == AnimeStatus.upcoming) continue;
-      final key = _sourceKey(item, at);
-      yield (key: key, anime: anime, episode: key.$2);
+    for (final day in days) {
+      for (final item in day.items) {
+        final anime = item.anime;
+        if (anime == null || anime.status == AnimeStatus.upcoming) continue;
+        final key = _sourceKey(item, at);
+        yield (key: key, anime: anime, episode: key.$2);
+      }
     }
   }
 
@@ -117,12 +167,13 @@ class _AiringCalendarState extends State<AiringCalendar> {
     final now = _checkedAt = DateTime.now();
     unawaited(
       _availability.scan(
-        _results.then((page) => _candidates(page, now)),
+        _results.then((days) => _candidates(days, now)),
         check: widget.checkEpisodeSources,
         onChanged: () {
           if (mounted) setState(() {});
         },
         retry: retry,
+        retainOtherResults: true,
       ),
     );
   }
@@ -150,19 +201,22 @@ class _AiringCalendarState extends State<AiringCalendar> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dates = MaterialLocalizations.of(context);
-    return FutureBuilder<SchedulePage>(
+    return FutureBuilder<List<_DailySchedule>>(
       future: _results,
       builder: (context, snapshot) {
         final loading = snapshot.connectionState != ConnectionState.done;
-        final result = snapshot.data;
-        final checking = _availability.checking;
-        final visibleItems = [
-          for (final item in result?.items ?? const <ScheduleItem>[])
-            if (_availability
-                .providersFor(_sourceKey(item, _checkedAt))
-                .isNotEmpty)
-              item,
-        ];
+        final results = loading
+            ? const <_DailySchedule>[]
+            : snapshot.data ?? [];
+        final failed =
+            results.isNotEmpty &&
+            results.every((day) => day.failed && day.items.isEmpty);
+        final retrySources =
+            !_availability.checking &&
+            _candidates(
+              results,
+              _checkedAt,
+            ).any((candidate) => _availability.isUnverified(candidate.key));
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -176,7 +230,9 @@ class _AiringCalendarState extends State<AiringCalendar> {
                 ),
                 IconButton.outlined(
                   tooltip: 'Actualizar calendario',
-                  onPressed: loading ? null : () => _load(refresh: true),
+                  onPressed: loading
+                      ? null
+                      : () => setState(() => _loadSelection(refresh: true)),
                   icon: const Icon(Icons.refresh_rounded),
                 ),
               ],
@@ -189,129 +245,56 @@ class _AiringCalendarState extends State<AiringCalendar> {
               ),
             ),
             const SizedBox(height: 18),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 380),
-              child: GlassSelect<DateTime>(
-                value: _day,
-                label: 'Día de emisión',
-                decoration: const InputDecoration(
-                  labelText: 'Día de emisión',
-                  prefixIcon: Icon(Icons.calendar_month_rounded),
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                ),
-                options: [
-                  for (var index = 0; index < 7; index++)
-                    (
-                      _dateAt(index),
-                      index == 0
-                          ? 'Hoy · ${dates.formatMediumDate(_dateAt(index))}'
-                          : dates.formatMediumDate(_dateAt(index)),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 380),
+                child: GlassSelect<DateTime>(
+                  value: _day,
+                  label: 'Día de emisión',
+                  decoration: const InputDecoration(
+                    labelText: 'Día de emisión',
+                    prefixIcon: Icon(Icons.calendar_month_rounded),
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
                     ),
-                ],
-                onChanged: loading
-                    ? null
-                    : (value) {
-                        if (value != null) _load(day: value);
-                      },
+                  ),
+                  options: [
+                    (null, 'Toda la semana'),
+                    for (var index = 0; index < 7; index++)
+                      (
+                        _dateAt(index),
+                        index == 0
+                            ? 'Hoy · ${dates.formatMediumDate(_dateAt(index))}'
+                            : dates.formatMediumDate(_dateAt(index)),
+                      ),
+                  ],
+                  onChanged: _selectDay,
+                ),
               ),
             ),
             const SizedBox(height: 24),
-            OverflowBar(
-              alignment: MainAxisAlignment.spaceBetween,
-              spacing: 12,
-              overflowSpacing: 4,
-              children: [
-                Text(
-                  dates.formatFullDate(_day),
-                  style: theme.textTheme.titleLarge,
-                ),
-                if (visibleItems.isNotEmpty)
-                  Text(
-                    visibleItems.length == 1
-                        ? '1 emisión'
-                        : '${visibleItems.length} emisiones',
-                    style: theme.textTheme.labelMedium,
+            if (loading)
+              const LinearProgressIndicator(
+                semanticsLabel: 'Cargando emisiones',
+              )
+            else if (snapshot.hasError || failed)
+              CatalogError(
+                message: 'No se pudo consultar el calendario.',
+                onRetry: () => setState(() => _loadSelection(refresh: true)),
+              )
+            else ...[
+              if (_availability.checking) const CatalogSourceProgress(),
+              if (retrySources)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: CatalogSourceRetry(
+                    onPressed: () => setState(() => _scan(retry: true)),
                   ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (!loading && checking) const CatalogSourceProgress(),
-            AnimatedSwitcher(
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 200),
-              child: loading
-                  ? const Padding(
-                      key: ValueKey('loading'),
-                      padding: EdgeInsets.symmetric(vertical: 20),
-                      child: LinearProgressIndicator(
-                        semanticsLabel: 'Cargando emisiones',
-                      ),
-                    )
-                  : snapshot.hasError
-                  ? CatalogError(
-                      key: const ValueKey('error'),
-                      message: 'No se pudo consultar el calendario.',
-                      onRetry: () => _load(page: _page, refresh: true),
-                    )
-                  : visibleItems.isNotEmpty
-                  ? _AiringList(
-                      key: ValueKey((_day, _page)),
-                      items: visibleItems,
-                      onOpenAnime: widget.onOpenAnime,
-                    )
-                  : checking
-                  ? const SizedBox.shrink()
-                  : Padding(
-                      key: const ValueKey('empty'),
-                      padding: const EdgeInsets.symmetric(vertical: 20),
-                      child: Text(
-                        result == null || result.items.isEmpty
-                            ? 'Aún no hay emisiones programadas para esta fecha.'
-                            : _availability.hasUnverified
-                            ? 'No se pudo confirmar la disponibilidad de las emisiones.'
-                            : 'No se encontraron emisiones con servidores compatibles en esta página.',
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-            ),
-            if (!checking && _availability.hasUnverified)
-              Align(
-                alignment: Alignment.center,
-                child: CatalogSourceRetry(
-                  onPressed: () => setState(() => _scan(retry: true)),
                 ),
-              ),
-            if (!loading && result != null && (_page > 1 || result.hasNextPage))
-              Padding(
-                padding: const EdgeInsets.only(top: 16),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    IconButton.outlined(
-                      tooltip: 'Página anterior',
-                      onPressed: _page > 1
-                          ? () => _load(page: _page - 1)
-                          : null,
-                      icon: const Icon(Icons.chevron_left_rounded),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Text('Página $_page'),
-                    ),
-                    IconButton.outlined(
-                      tooltip: 'Página siguiente',
-                      onPressed: result.hasNextPage
-                          ? () => _load(page: _page + 1)
-                          : null,
-                      icon: const Icon(Icons.chevron_right_rounded),
-                    ),
-                  ],
-                ),
-              ),
+              for (final result in results) _daySection(context, result),
+            ],
             const SizedBox(height: 14),
             Align(
               alignment: Alignment.centerLeft,
@@ -326,14 +309,71 @@ class _AiringCalendarState extends State<AiringCalendar> {
       },
     );
   }
+
+  Widget _daySection(BuildContext context, _DailySchedule result) {
+    final theme = Theme.of(context);
+    final dates = MaterialLocalizations.of(context);
+    final visibleItems = [
+      for (final item in result.items)
+        if (_availability.providersFor(_sourceKey(item, _checkedAt)).isNotEmpty)
+          item,
+    ];
+    return Padding(
+      key: ValueKey(result.day),
+      padding: const EdgeInsets.only(bottom: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          OverflowBar(
+            alignment: MainAxisAlignment.spaceBetween,
+            spacing: 12,
+            overflowSpacing: 4,
+            children: [
+              Text(
+                dates.formatFullDate(result.day),
+                style: theme.textTheme.titleLarge,
+              ),
+              if (visibleItems.isNotEmpty)
+                Text(
+                  visibleItems.length == 1
+                      ? '1 emisión'
+                      : '${visibleItems.length} emisiones',
+                  style: theme.textTheme.labelMedium,
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (visibleItems.isNotEmpty)
+            _AiringShelf(items: visibleItems, onOpenAnime: widget.onOpenAnime),
+          if (result.failed)
+            CatalogError(
+              message: 'No se pudieron cargar todas las emisiones del día.',
+              onRetry: () => _retryDay(result.day),
+            )
+          else if (result.items.isEmpty ||
+              (visibleItems.isEmpty && !_availability.checking))
+            Text(
+              result.items.isEmpty
+                  ? 'Sin emisiones programadas.'
+                  : result.items.any(
+                      (item) => _availability.isUnverified(
+                        _sourceKey(item, _checkedAt),
+                      ),
+                    )
+                  ? 'No se pudo confirmar la disponibilidad de las emisiones.'
+                  : 'Sin emisiones con servidores compatibles.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
-class _AiringList extends StatelessWidget {
-  const _AiringList({
-    required this.items,
-    required this.onOpenAnime,
-    super.key,
-  });
+class _AiringShelf extends StatelessWidget {
+  const _AiringShelf({required this.items, required this.onOpenAnime});
 
   final List<ScheduleItem> items;
   final ValueChanged<Anime> onOpenAnime;
@@ -342,30 +382,19 @@ class _AiringList extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        const gap = 14.0;
-        final compactScreen = constraints.maxWidth < 480;
-        final preferredWidth = compactScreen ? 102.0 : 126.0;
-        final maxWidth = compactScreen ? 136.0 : 150.0;
-        final columns = ((constraints.maxWidth + gap) / (preferredWidth + gap))
-            .floor()
-            .clamp(1, items.length);
-        final fittedWidth =
-            (constraints.maxWidth - (columns - 1) * gap) / columns;
-        final width = fittedWidth.clamp(0.0, maxWidth);
-        return SizedBox(
-          width: constraints.maxWidth,
-          child: Wrap(
-            spacing: gap,
-            runSpacing: 18,
-            children: [
-              for (final item in items)
-                SizedBox(
-                  key: ValueKey(_airingKey(item)),
-                  width: width,
-                  child: _AiringCard(item: item, onOpenAnime: onOpenAnime),
-                ),
-            ],
-          ),
+        final width = CatalogPosterCard.shelfWidth(constraints.maxWidth);
+        return PosterCarousel(
+          height: CatalogPosterCard.compactHeight(context, width),
+          itemWidth: width,
+          itemCount: items.length,
+          itemBuilder: (context, index) {
+            final item = items[index];
+            return _AiringCard(
+              key: ValueKey(_airingKey(item)),
+              item: item,
+              onOpenAnime: onOpenAnime,
+            );
+          },
         );
       },
     );
@@ -373,7 +402,7 @@ class _AiringList extends StatelessWidget {
 }
 
 class _AiringCard extends StatelessWidget {
-  const _AiringCard({required this.item, required this.onOpenAnime});
+  const _AiringCard({required this.item, required this.onOpenAnime, super.key});
 
   final ScheduleItem item;
   final ValueChanged<Anime> onOpenAnime;

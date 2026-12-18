@@ -20,6 +20,8 @@ class CatalogAvailability<K> {
   bool get hasUnverified => _providers.containsValue(null);
 
   Set<String> providersFor(K key) => _providers[key] ?? const {};
+  bool isUnverified(K key) =>
+      _providers.containsKey(key) && _providers[key] == null;
 
   void pause() {
     _generation++;
@@ -36,9 +38,9 @@ class CatalogAvailability<K> {
     required CheckCatalogEpisode check,
     required void Function() onChanged,
     bool retry = false,
+    bool retainOtherResults = false,
   }) async {
     final generation = ++_generation;
-    if (retry) _providers.removeWhere((_, providers) => providers == null);
     _checking = true;
 
     try {
@@ -47,7 +49,11 @@ class CatalogAvailability<K> {
       // requests finish. Reuse the same two slots for the new page.
       if (_workers case final workers?) await workers;
       if (generation != _generation) return;
-      _providers.removeWhere((key, _) => !entries.containsKey(key));
+      _providers.removeWhere(
+        (key, providers) => entries.containsKey(key)
+            ? retry && providers == null
+            : !retainOtherResults,
+      );
       final candidates = entries.values
           .where((entry) => !_providers.containsKey(entry.key))
           .toList(growable: false);

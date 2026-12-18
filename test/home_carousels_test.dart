@@ -34,6 +34,10 @@ void main() {
     expect(find.text('Ver calendario'), findsNothing);
     final shelves = find.byType(PosterCarousel);
     expect(shelves, findsNWidgets(2));
+    expect(
+      tester.widget<PosterCarousel>(shelves.first).itemWidth,
+      closeTo(193, 1),
+    );
     expect(find.text('Temporada 6').hitTestable(), findsNothing);
 
     final horizontalList = find.descendant(

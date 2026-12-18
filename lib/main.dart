@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +16,7 @@ import 'features/account/account_presence.dart';
 import 'features/account/account_screen.dart';
 import 'features/account/account_session.dart';
 import 'features/account/friends_client.dart';
+import 'features/account/premium_vip_banner.dart';
 import 'features/appearance/appearance_options.dart';
 import 'features/appearance/appearance_settings.dart';
 import 'features/appearance/glass_popups.dart';
@@ -177,6 +179,8 @@ enum _Tab {
   final IconData icon;
   final IconData activeIcon;
 }
+
+final _navigationBlur = ImageFilter.blur(sigmaX: 14, sigmaY: 14);
 
 class _AppShell extends StatefulWidget {
   const _AppShell({required this.repository, required this.appearance});
@@ -718,8 +722,18 @@ class _AppShellState extends State<_AppShell> {
       onOpenAnime: _details,
       active: active,
       searchFocusRequest: tab == _Tab.explore ? _focusRequest : 0,
+      homeBanner: tab == _Tab.home
+          ? PremiumVipBanner(
+              session: AccountSession.instance,
+              onOpenProfile: _openAccount,
+            )
+          : null,
       continueWatching: tab == _Tab.home
-          ? ContinueWatching(recent: _recent, onResume: _resume)
+          ? ContinueWatching(
+              recent: _recent,
+              onResume: _resume,
+              loadEpisode: widget.repository.episode,
+            )
           : null,
     );
   }
@@ -743,8 +757,11 @@ class _AppShellState extends State<_AppShell> {
                 !wide &&
                 (constraints.maxWidth >= 600 ||
                     (short && constraints.maxWidth >= 460));
+            final hasBottomNav = !wide && !hasRail;
             return Scaffold(
+              extendBody: hasBottomNav,
               body: SafeArea(
+                bottom: !hasBottomNav,
                 child: Row(
                   children: [
                     if (wide) _sidebar(context),
@@ -798,26 +815,48 @@ class _AppShellState extends State<_AppShell> {
                   ],
                 ),
               ),
-              bottomNavigationBar: wide || hasRail
-                  ? null
-                  : NavigationBar(
-                      height: 68,
-                      labelBehavior:
-                          NavigationDestinationLabelBehavior.alwaysShow,
-                      selectedIndex: _tab.index,
-                      onDestinationSelected: (index) =>
-                          _select(_Tab.values[index]),
-                      destinations: [
-                        for (final tab in _Tab.values)
-                          NavigationDestination(
-                            icon: Icon(tab.icon),
-                            selectedIcon: Icon(tab.activeIcon),
-                            label: tab.label,
-                          ),
-                      ],
-                    ),
+              bottomNavigationBar: hasBottomNav
+                  ? _bottomNavigation(context)
+                  : null,
             );
           },
+        ),
+      ),
+    );
+  }
+
+  Widget _bottomNavigation(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return ClipRect(
+      child: BackdropFilter(
+        filter: _navigationBlur,
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            border: Border(
+              top: BorderSide(
+                color: colors.outlineVariant.withValues(alpha: .8),
+              ),
+            ),
+          ),
+          child: NavigationBar(
+            height: 60,
+            backgroundColor: colors.surfaceContainerLow.withValues(
+              alpha: colors.brightness == Brightness.dark ? .79 : .83,
+            ),
+            surfaceTintColor: Colors.transparent,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+            selectedIndex: _tab.index,
+            onDestinationSelected: (index) => _select(_Tab.values[index]),
+            destinations: [
+              for (final tab in _Tab.values)
+                NavigationDestination(
+                  icon: Icon(tab.icon, size: 22),
+                  selectedIcon: Icon(tab.activeIcon, size: 22),
+                  label: tab.label,
+                ),
+            ],
+          ),
         ),
       ),
     );

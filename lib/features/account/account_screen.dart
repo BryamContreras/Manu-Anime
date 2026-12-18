@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../appearance/glass_popups.dart';
 import 'account_avatar.dart';
@@ -31,6 +32,7 @@ class AccountScreen extends StatefulWidget {
 
 class _AccountScreenState extends State<AccountScreen>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  static final _vipDonationPage = Uri.https('ko-fi.com', '/soybryam06c');
   static const _imageFiles = XTypeGroup(
     label: 'Imágenes',
     extensions: ['png', 'jpg', 'jpeg', 'webp'],
@@ -161,6 +163,73 @@ class _AccountScreenState extends State<AccountScreen>
     await _session.signOut();
   }
 
+  Future<void> _showPremiumBenefits() async {
+    final openDonationPage = await showGlassDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Premium VIP'),
+        scrollable: true,
+        constraints: const BoxConstraints(maxWidth: 460),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final (icon, benefit) in const [
+              (Icons.verified_outlined, 'Cuenta Verificada'),
+              (Icons.play_circle_outline_rounded, 'Ver sin anuncios'),
+              (Icons.meeting_room_outlined, 'Crear salas personalizadas'),
+            ])
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Row(
+                  children: [
+                    Icon(
+                      icon,
+                      size: 22,
+                      color: Theme.of(dialogContext).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(benefit)),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 4),
+            const Text(
+              'Realiza una donación y escribe el nombre y el correo de tu cuenta.',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cerrar'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            icon: const Icon(Icons.open_in_new_rounded),
+            label: const Text('Obtener VIP'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || openDonationPage != true) return;
+    try {
+      if (await launchUrl(
+        _vipDonationPage,
+        mode: LaunchMode.externalApplication,
+      )) {
+        return;
+      }
+    } on Exception {
+      // A browser might not be available on the device.
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('No se pudo abrir Ko-fi.')));
+    }
+  }
+
   Future<void> _editName(AccountProfile profile) async {
     final result = await showGlassDialog<String>(
       context: context,
@@ -206,8 +275,9 @@ class _AccountScreenState extends State<AccountScreen>
       title: const Text('Mi cuenta'),
       bottom: TabBar(
         controller: _tabs,
-        isScrollable: true,
-        tabAlignment: TabAlignment.center,
+        tabAlignment: TabAlignment.fill,
+        indicatorSize: TabBarIndicatorSize.tab,
+        labelPadding: const EdgeInsets.symmetric(horizontal: 6),
         tabs: [
           const Tab(text: 'Perfil'),
           const Tab(text: 'Amigos'),
@@ -217,7 +287,12 @@ class _AccountScreenState extends State<AccountScreen>
               builder: (context, count, _) => Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('Solicitudes'),
+                  const Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Solicitudes'),
+                    ),
+                  ),
                   if (count > 0) ...[
                     const SizedBox(width: 6),
                     RequestCountBadge(count: count),
@@ -305,6 +380,16 @@ class _AccountScreenState extends State<AccountScreen>
                         color: theme.colorScheme.primary,
                       ),
                     ),
+                    if (profile.tier == AccountTier.standard) ...[
+                      const SizedBox(height: 10),
+                      Center(
+                        child: FilledButton.tonalIcon(
+                          onPressed: _showPremiumBenefits,
+                          icon: const Icon(Icons.workspace_premium_outlined),
+                          label: const Text('Obtener Premium VIP'),
+                        ),
+                      ),
+                    ],
                   ],
                   const SizedBox(height: 8),
                   Text(

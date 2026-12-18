@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:manu_anime/data/catalog.dart';
 import 'package:manu_anime/features/catalog/catalog_widgets.dart';
 import 'package:manu_anime/features/catalog/continue_watching.dart';
 import 'package:manu_anime/features/catalog/poster_carousel.dart';
 import 'package:manu_anime/features/player/playback_store.dart';
 
 void main() {
-  testWidgets('keeps progress and resumes from a compact portrait card', (
+  testWidgets('shows the saved episode in a wide card and keeps progress', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -18,11 +19,26 @@ void main() {
       key: 'anime:1:8',
       title: 'Una serie con un título bastante largo para la tarjeta',
       source: 'https://example.com/episode.mp4',
+      posterUrl: 'https://example.com/series.jpg',
       position: const Duration(minutes: 6),
       duration: const Duration(minutes: 24),
       updatedAt: DateTime(2026),
     );
     final resumed = <PlaybackRecord>[];
+    var requests = 0;
+    Future<Episode> loadEpisode(int animeId, int number) async {
+      expect((animeId, number), (1, 8));
+      requests++;
+      return Episode(
+        id: number,
+        number: number,
+        title: 'Episodio 8',
+        thumbnailUrl: 'https://example.com/episode.jpg',
+      );
+    }
+
+    final records = Future.value([record]);
+    late StateSetter rebuild;
     await tester.pumpWidget(
       MaterialApp(
         builder: (context, child) => MediaQuery(
@@ -31,9 +47,15 @@ void main() {
           child: child!,
         ),
         home: Scaffold(
-          body: ContinueWatching(
-            recent: Future.value([record]),
-            onResume: resumed.add,
+          body: StatefulBuilder(
+            builder: (context, state) {
+              rebuild = state;
+              return ContinueWatching(
+                recent: records,
+                onResume: resumed.add,
+                loadEpisode: loadEpisode,
+              );
+            },
           ),
         ),
       ),
@@ -45,16 +67,22 @@ void main() {
     );
     expect(card.title, record.title);
     expect(card.subtitle, 'Episodio 8');
-    final cover = tester.getSize(find.byType(AnimeArtwork));
-    expect(cover.width, 112);
-    expect(cover.height, greaterThan(cover.width));
+    expect(card.posterUrl, 'https://example.com/episode.jpg');
+    expect(card.fallbackPosterUrl, record.posterUrl);
+    final artwork = find.byType(AnimeArtwork).first;
+    final cover = tester.getSize(artwork);
+    expect(cover.width, 222);
+    expect(cover.width / cover.height, closeTo(16 / 9, .001));
     final progress = tester.widget<LinearProgressIndicator>(
       find.byType(LinearProgressIndicator),
     );
     expect(progress.value, .25);
     expect(progress.semanticsValue, '25%');
 
-    await tester.tapAt(tester.getCenter(find.byType(AnimeArtwork)));
+    rebuild(() {});
+    await tester.pumpAndSettle();
+    expect(requests, 1);
+    await tester.tapAt(tester.getCenter(artwork));
     expect(resumed, [record]);
     expect(tester.takeException(), isNull);
   });
@@ -79,12 +107,17 @@ void main() {
       for (var i = 2; i <= 16; i++) record('anime:$i:1', 'Serie $i', 27 - i),
     ];
     final resumed = <PlaybackRecord>[];
+    final thumbnailRequests = <(int, int)>[];
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: ContinueWatching(
             recent: Future.value(records),
             onResume: resumed.add,
+            loadEpisode: (animeId, episode) async {
+              thumbnailRequests.add((animeId, episode));
+              return null;
+            },
           ),
         ),
       ),
@@ -101,6 +134,9 @@ void main() {
     final latest = cards.singleWhere((card) => card.title == 'Serie reciente');
     expect(latest.subtitle, 'Episodio 8');
     expect(cards.where((card) => card.title == 'Video'), hasLength(2));
+    expect(thumbnailRequests, contains((1, 8)));
+    expect(thumbnailRequests, isNot(contains((1, 7))));
+    expect(thumbnailRequests.length, lessThan(10));
     await tester.tapAt(tester.getCenter(find.byType(AnimeArtwork).first));
     expect(resumed.single, records.first);
 
@@ -115,6 +151,12 @@ void main() {
           .last
           .title,
       'Serie 10',
+    );
+    controller.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(
+      thumbnailRequests.where((request) => request == (1, 8)),
+      hasLength(1),
     );
   });
 }

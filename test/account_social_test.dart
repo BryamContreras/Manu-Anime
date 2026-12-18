@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -24,6 +25,85 @@ http.Response _json(Object value, [int status = 200]) => http.Response.bytes(
 );
 
 void main() {
+  testWidgets('fills the profile tab bar and opens the Standard VIP offer', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 760);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final account = AccountSession(
+      readToken: () async => 'demo-session',
+      client: MockClient((_) async => _json({'profile': _me})),
+    );
+    addTearDown(account.dispose);
+    final transport = MockClient(
+      (_) async => _json({
+        'incoming': [_ana],
+        'outgoing': [],
+      }),
+    );
+    addTearDown(transport.close);
+
+    const launchChannel = MethodChannel('plugins.flutter.io/url_launcher');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final launches = <MethodCall>[];
+    messenger.setMockMethodCallHandler(launchChannel, (call) async {
+      launches.add(call);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(launchChannel, null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AccountScreen(
+          session: account,
+          friendsClient: FriendsClient(account, client: transport),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final tabs = find.descendant(
+      of: find.byType(TabBar),
+      matching: find.byType(InkWell),
+    );
+    expect(tabs, findsNWidgets(3));
+    expect(find.byType(RequestCountBadge), findsOneWidget);
+    for (final width in [320.0, 1280.0]) {
+      tester.view.physicalSize = Size(width, 760);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 3; i++) {
+        expect(tester.getSize(tabs.at(i)).width, closeTo(width / 3, 0.1));
+      }
+    }
+    tester.view.physicalSize = const Size(320, 760);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Plan Estándar'), findsOneWidget);
+    final offer = find.text('Obtener Premium VIP');
+    expect(
+      tester.getTopLeft(offer).dy,
+      greaterThan(tester.getBottomLeft(find.text('Plan Estándar')).dy),
+    );
+    await tester.tap(offer);
+    await tester.pumpAndSettle();
+    expect(find.text('Cuenta Verificada'), findsOneWidget);
+    expect(find.text('Ver sin anuncios'), findsOneWidget);
+    expect(find.text('Crear salas personalizadas'), findsOneWidget);
+    expect(find.textContaining('el correo de tu cuenta'), findsOneWidget);
+    expect(launches, isEmpty);
+
+    await tester.tap(find.text('Obtener VIP'));
+    await tester.pumpAndSettle();
+    final launch = launches.single;
+    expect(launch.method, 'launch');
+    expect(launch.arguments['url'], 'https://ko-fi.com/soybryam06c');
+    expect(launch.arguments['useWebView'], isFalse);
+    expect(find.text('Plan Estándar'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('shows all account tabs to guests and returns to Perfil', (
     tester,
   ) async {
@@ -35,6 +115,7 @@ void main() {
     expect(find.text('Amigos'), findsOneWidget);
     expect(find.text('Solicitudes'), findsOneWidget);
     expect(find.text('Continuar con Google'), findsOneWidget);
+    expect(find.text('Obtener Premium VIP'), findsNothing);
 
     await tester.tap(find.text('Solicitudes'));
     await tester.pumpAndSettle();

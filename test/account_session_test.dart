@@ -151,6 +151,7 @@ void main() {
 
     expect(find.text('Mi cuenta'), findsOneWidget);
     expect(find.text('Plan Premium'), findsOneWidget);
+    expect(find.text('Obtener Premium VIP'), findsNothing);
   });
 
   test('clears an expired session on restore', () async {

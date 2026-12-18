@@ -1,21 +1,38 @@
 import 'package:flutter/material.dart';
 
+import '../../data/catalog.dart';
 import '../media_colors.dart';
 import '../player/playback_store.dart';
 import 'catalog_widgets.dart';
 import 'poster_carousel.dart';
 
-class ContinueWatching extends StatelessWidget {
+class ContinueWatching extends StatefulWidget {
   const ContinueWatching({
     required this.recent,
     required this.onResume,
+    this.loadEpisode,
     super.key,
   });
 
   final Future<List<PlaybackRecord>> recent;
   final ValueChanged<PlaybackRecord> onResume;
+  final Future<Episode?> Function(int animeId, int episode)? loadEpisode;
 
+  @override
+  State<ContinueWatching> createState() => _ContinueWatchingState();
+}
+
+class _ContinueWatchingState extends State<ContinueWatching> {
   static const _seriesLimit = 12;
+  static const _thumbnailLimit = 32;
+  static const _thumbnailLifetime = Duration(minutes: 15);
+  final _thumbnails = <String, ({DateTime requestedAt, Future<String?> url})>{};
+
+  @override
+  void didUpdateWidget(covariant ContinueWatching oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.loadEpisode != widget.loadEpisode) _thumbnails.clear();
+  }
 
   static List<PlaybackRecord> _recentSeries(List<PlaybackRecord> records) {
     final seenSeries = <Object>{};
@@ -29,9 +46,39 @@ class ContinueWatching extends StatelessWidget {
     return visible;
   }
 
+  Future<String?>? _thumbnailFor(PlaybackRecord record) {
+    final episode = record.episode;
+    final load = widget.loadEpisode;
+    if (episode == null || load == null) return null;
+    final now = DateTime.now();
+    final cached = _thumbnails.remove(record.key);
+    final entry =
+        cached != null &&
+            now.difference(cached.requestedAt) < _thumbnailLifetime
+        ? cached
+        : (
+            requestedAt: now,
+            url: _loadThumbnail(() => load(episode.animeId, episode.number)),
+          );
+    _thumbnails[record.key] = entry;
+    if (_thumbnails.length > _thumbnailLimit) {
+      _thumbnails.remove(_thumbnails.keys.first);
+    }
+    return entry.url;
+  }
+
+  Future<String?> _loadThumbnail(Future<Episode?> Function() load) async {
+    try {
+      final thumbnail = (await load())?.thumbnailUrl;
+      return thumbnail == null || thumbnail.isEmpty ? null : thumbnail;
+    } on Exception {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder<List<PlaybackRecord>>(
-    future: recent,
+    future: widget.recent,
     builder: (context, snapshot) {
       final records = _recentSeries(snapshot.data ?? const []);
       if (records.isEmpty) return const SizedBox.shrink();
@@ -44,17 +91,35 @@ class ContinueWatching extends StatelessWidget {
           const SizedBox(height: 12),
           LayoutBuilder(
             builder: (context, constraints) {
-              final width = constraints.maxWidth < 600 ? 112.0 : 128.0;
+              final width = switch (constraints.maxWidth) {
+                < 430 => 222.0,
+                < 800 => 254.0,
+                _ => 292.0,
+              };
+              final cacheWidth =
+                  (width * MediaQuery.devicePixelRatioOf(context)).ceil().clamp(
+                    1,
+                    768,
+                  );
               return PosterCarousel(
-                height: CatalogPosterCard.compactHeight(context, width),
+                height: CatalogPosterCard.compactHeight(
+                  context,
+                  width,
+                  coverAspectRatio: _ContinueEpisode.coverAspectRatio,
+                ),
                 itemWidth: width,
                 itemCount: records.length,
                 itemBuilder: (context, index) {
                   final record = records[index];
-                  return _ContinuePoster(
+                  return FutureBuilder<String?>(
                     key: ValueKey(record.key),
-                    record: record,
-                    onTap: () => onResume(record),
+                    future: _thumbnailFor(record),
+                    builder: (context, thumbnail) => _ContinueEpisode(
+                      record: record,
+                      thumbnailUrl: thumbnail.data,
+                      cacheWidth: cacheWidth,
+                      onTap: () => widget.onResume(record),
+                    ),
                   );
                 },
               );
@@ -66,10 +131,19 @@ class ContinueWatching extends StatelessWidget {
   );
 }
 
-class _ContinuePoster extends StatelessWidget {
-  const _ContinuePoster({required this.record, required this.onTap, super.key});
+class _ContinueEpisode extends StatelessWidget {
+  const _ContinueEpisode({
+    required this.record,
+    required this.thumbnailUrl,
+    required this.cacheWidth,
+    required this.onTap,
+  });
+
+  static const coverAspectRatio = 16 / 9;
 
   final PlaybackRecord record;
+  final String? thumbnailUrl;
+  final int cacheWidth;
   final VoidCallback onTap;
 
   @override
@@ -85,9 +159,12 @@ class _ContinuePoster extends StatelessWidget {
     };
     return CatalogPosterCard(
       title: record.title,
-      posterUrl: record.posterUrl,
+      posterUrl: thumbnailUrl ?? record.posterUrl,
+      fallbackPosterUrl: record.posterUrl,
       subtitle: subtitle,
       compact: true,
+      coverAspectRatio: coverAspectRatio,
+      imageCacheWidth: cacheWidth,
       onTap: onTap,
       posterOverlays: [
         PositionedDirectional(

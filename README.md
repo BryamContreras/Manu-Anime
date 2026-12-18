@@ -41,9 +41,9 @@ AniList aporta las fichas, títulos, portadas, sinopsis, estado y búsquedas. La
 
 La app utiliza IDs propios derivados del ID de AniList. En la migración inicial convierte los IDs Kitsu del historial y las descargas solo cuando encuentra una relación exacta entre ambas fichas. Mantiene intactos los archivos de video y los registros que no puede verificar; vuelve a intentar resolver estos últimos más adelante.
 
-La búsqueda del catálogo está en **Explorar**. La navegación cambia entre una barra inferior, un riel y un panel lateral según el espacio disponible. Las filas de **Inicio** se desplazan horizontalmente con el dedo, el panel táctil o el ratón. **Continuar viendo** muestra hasta 12 animes distintos, ordenados por su reproducción más reciente.
+La búsqueda del catálogo está en **Explorar**. La navegación cambia entre una barra inferior, un riel y un panel lateral según el espacio disponible. Las filas de **Inicio** se desplazan horizontalmente con el dedo, el panel táctil o el ratón. **Continuar viendo** muestra hasta 12 animes distintos, ordenados por su reproducción más reciente, con la miniatura horizontal del episodio cuando el catálogo la incluye.
 
-**Explorar** incluye las fichas con servidores compatibles para el primer episodio. **Calendario** usa los horarios de Taizen en la hora local y comprueba los servidores de cada episodio ya emitido. Para futuras emisiones de una serie, comprueba la disponibilidad a partir de su primer episodio. [Datos de Taizen](https://taizen.moe).
+**Explorar** incluye las fichas con servidores compatibles para el primer episodio. **Calendario** abre en **Toda la semana**, con un carrusel por día desde hoy. El selector permite ver **Hoy** o una fecha concreta. Usa los horarios de Taizen en la hora local y comprueba los servidores de cada episodio ya emitido. Para futuras emisiones de una serie, comprueba la disponibilidad a partir de su primer episodio. [Datos de Taizen](https://taizen.moe).
 
 El botón **Traducir** envía la sinopsis en inglés a MyMemory cuando lo pulsas. Puedes alternar entre la traducción y el texto original. [Límites de MyMemory](https://mymemory.translated.net/doc/usagelimits.php).
 
@@ -84,6 +84,8 @@ El engranaje del chat agrupa el código, el estado, las invitaciones, el cambio 
 Desde **Iniciar sesión** puedes abrir el acceso con Google en tu navegador. En **Mi cuenta** se editan el nombre y la foto que ven los compañeros de sala. La cuenta requiere que el cliente OAuth esté [configurado en el servicio de Cloudflare](rooms-cloudflare/README.md#acceso-con-google).
 
 **Mi cuenta** muestra el plan guardado en Cloudflare. Las cuentas comienzan con el plan Estándar y el servicio admite también el plan Premium.
+
+Las cuentas Estándar pueden abrir **Obtener Premium VIP** desde Perfil para consultar los beneficios y acceder a Ko-fi. En Inicio aparece una invitación que puedes cerrar desde la propia tarjeta.
 
 ## Ilustración
 

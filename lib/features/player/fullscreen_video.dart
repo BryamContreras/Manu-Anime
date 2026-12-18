@@ -905,7 +905,7 @@ class _PlayerCenterIcon extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(14),
     decoration: const BoxDecoration(
-      color: Color(0xAA0C111C),
+      color: Color(0xAA0C0C0E),
       shape: BoxShape.circle,
     ),
     child: Icon(icon, color: Colors.white, size: 36),
@@ -935,7 +935,7 @@ class _PlaybackStatus extends StatelessWidget {
           margin: const EdgeInsets.symmetric(horizontal: 18),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
           decoration: BoxDecoration(
-            color: const Color(0xF0121824),
+            color: const Color(0xF018181B),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: tint.withValues(alpha: .38)),
             boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 26)],
@@ -999,7 +999,7 @@ class _PlayerNotice extends StatelessWidget {
     constraints: const BoxConstraints(maxWidth: 300),
     child: DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xE80C111C),
+        color: const Color(0xE80C0C0E),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.white24),
       ),
