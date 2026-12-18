@@ -27,7 +27,7 @@ class AppearanceOptions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(0, 5, 0, 12),
+    padding: const EdgeInsets.fromLTRB(14, 5, 14, 12),
     child: ListenableBuilder(
       listenable: settings,
       builder: (context, _) => Column(
@@ -36,24 +36,30 @@ class AppearanceOptions extends StatelessWidget {
           _AppearanceOption(
             label: 'Tema',
             inlineWidth: 330,
-            control: SegmentedButton<Brightness>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: Brightness.light,
-                  icon: Icon(Icons.light_mode_outlined),
-                  label: Text('Claro'),
+            control: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 224),
+              child: SegmentedButton<Brightness>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: Brightness.light,
+                    icon: Icon(Icons.light_mode_outlined),
+                    label: Text('Claro'),
+                  ),
+                  ButtonSegment(
+                    value: Brightness.dark,
+                    icon: Icon(Icons.dark_mode_outlined),
+                    label: Text('Oscuro'),
+                  ),
+                ],
+                expandedInsets: EdgeInsets.zero,
+                selected: {settings.brightness},
+                onSelectionChanged: (selection) => unawaited(
+                  _save(
+                    context,
+                    () => settings.setBrightness(selection.single),
+                  ),
                 ),
-                ButtonSegment(
-                  value: Brightness.dark,
-                  icon: Icon(Icons.dark_mode_outlined),
-                  label: Text('Oscuro'),
-                ),
-              ],
-              expandedInsets: EdgeInsets.zero,
-              selected: {settings.brightness},
-              onSelectionChanged: (selection) => unawaited(
-                _save(context, () => settings.setBrightness(selection.single)),
               ),
             ),
           ),

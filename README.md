@@ -33,7 +33,8 @@ El workflow **Compilar aplicaciones** se ejecuta con los cambios en `main` y tam
 | APK universal ARM | `arm64-v8a` y `armeabi-v7a` |
 | Instalador `.exe` | Windows x64. Crea un acceso en Inicio y ofrece una casilla para añadirlo al escritorio. |
 | `iOS-unsigned.ipa` | iPhone y iPad con iOS 15 o posterior. Requiere firma antes de instalar. |
-| `macOS.zip` | Aplicación para macOS 12 o posterior con firma ad hoc y sin notarización. |
+| `macOS-x86_64.pkg` | Instalador para Mac con procesador Intel y macOS 12 o posterior. |
+| `macOS-arm64.pkg` | Instalador para Mac con Apple Silicon y macOS 12 o posterior. |
 | `amd64.deb` | Ubuntu 24.04 y Debian con GTK 3 y libmpv 2 en x64. |
 | `x86_64.rpm` | Fedora x64 con GTK 3 y mpv-libs. |
 
@@ -42,6 +43,8 @@ Flutter admite `x86_64` para Android de escritorio o emuladores compatibles. Los
 ### iOS y macOS
 
 Se necesita macOS con Xcode y CocoaPods. Después de `flutter pub get --enforce-lockfile`, usa `flutter build ios --release --no-codesign` o `flutter build macos --release`. Los pasos para empaquetar y verificar la estructura están en [build-apple.yml](.github/workflows/build-apple.yml).
+
+Los instaladores `.pkg` de macOS colocan la aplicación en `/Applications`. Cada paquete contiene el ejecutable y las bibliotecas de su arquitectura. La aplicación tiene firma ad hoc y el instalador se distribuye sin notarización.
 
 El IPA contiene `Payload/Runner.app`. Al firmar con GBox, conserva el identificador de la aplicación y el equipo de firma entre actualizaciones siempre que sea posible. Instala encima de la versión anterior para conservar los datos. Una instalación limpia o un cambio de identidad pueden dejar la biblioteca anterior fuera del alcance de la app.
 

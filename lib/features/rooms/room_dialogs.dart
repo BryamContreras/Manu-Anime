@@ -16,6 +16,7 @@ Future<RoomSession?> showJoinRoomDialog(
   required Future<RoomSession> Function(String name, String code) join,
   required String authenticatedName,
   FriendsClient? invitations,
+  bool showRequests = false,
 }) => showGlassDialog<RoomSession>(
   context: context,
   builder: (context) => _AccessDialog(
@@ -23,6 +24,7 @@ Future<RoomSession?> showJoinRoomDialog(
     connect: join,
     authenticatedName: authenticatedName,
     invitations: invitations,
+    showRequests: showRequests,
   ),
 );
 
@@ -124,12 +126,14 @@ class _AccessDialog extends StatefulWidget {
     required this.connect,
     this.authenticatedName,
     this.invitations,
+    this.showRequests = false,
   });
 
   final bool joining;
   final Future<RoomSession> Function(String name, String code) connect;
   final String? authenticatedName;
   final FriendsClient? invitations;
+  final bool showRequests;
 
   @override
   State<_AccessDialog> createState() => _AccessDialogState();
@@ -141,7 +145,9 @@ class _AccessDialogState extends State<_AccessDialog> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _code = TextEditingController();
-  _JoinSection _section = _JoinSection.code;
+  late _JoinSection _section = widget.showRequests
+      ? _JoinSection.requests
+      : _JoinSection.code;
   Future<List<RoomInvitation>>? _invitations;
   final _dismissed = <String>{};
   bool _connecting = false;

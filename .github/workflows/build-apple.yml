@@ -76,21 +76,21 @@ jobs:
           SPONSOR_URL: ${{ vars.DESKTOP_AD_VIDEO_URL }}
         run: |
           flutter build macos --release --no-pub "--dart-define=DESKTOP_AD_VIDEO_URL=$SPONSOR_URL"
-          app="build/macos/Build/Products/Release/Manu Anime.app"
-          plutil -lint "$app/Contents/Info.plist"
-          test -x "$app/Contents/MacOS/Manu Anime"
-          lipo -archs "$app/Contents/MacOS/Manu Anime"
-          find "$app" -iname '*mpv*.framework' -print | grep -i mpv
-          codesign --force --deep --sign - --entitlements macos/Runner/Release.entitlements "$app"
-          codesign --verify --deep --strict "$app"
-          zip="build/apple-artifacts/Manu-Anime-$VERSION-macOS.zip"
-          ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
-          unzip -tq "$zip"
-          echo "package=$zip" >> "$GITHUB_OUTPUT"
+          bash .github/scripts/package-macos.sh \
+            "build/macos/Build/Products/Release/Manu Anime.app" "$VERSION" build/apple-artifacts
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Publicar PKG de macOS para Intel
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && steps.macos.outcome == 'success' }}
         with:
-          path: ${{ steps.macos.outputs.package }}
+          path: build/apple-artifacts/Manu-Anime-${{ env.VERSION }}-macOS-x86_64.pkg
+          archive: false
+          if-no-files-found: error
+
+      - name: Publicar PKG de macOS para Apple Silicon
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.macos.outcome == 'success' }}
+        with:
+          path: build/apple-artifacts/Manu-Anime-${{ env.VERSION }}-macOS-arm64.pkg
           archive: false
           if-no-files-found: error

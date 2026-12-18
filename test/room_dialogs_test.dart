@@ -386,6 +386,7 @@ void main() {
                   context,
                   authenticatedName: 'Ana',
                   invitations: invitations,
+                  showRequests: true,
                   join: (name, code) async {
                     attempts.add((name, code));
                     return session;
@@ -401,11 +402,9 @@ void main() {
     await tester.tap(find.text('Abrir sala'));
     await tester.pumpAndSettle();
     expect(requests, [('GET', '/v1/social/room-invitations')]);
-    expect(find.text('Código de la sala'), findsOneWidget);
+    expect(find.text('Código de la sala'), findsNothing);
     RequestCountBadge badge() => tester.widget(find.byType(RequestCountBadge));
     expect(badge().count, 2);
-    await tester.tap(find.text('Solicitudes'));
-    await tester.pumpAndSettle();
     expect(find.text('Lia'), findsOneWidget);
     expect(find.text('Nora'), findsOneWidget);
     expect(find.textContaining('ABCD2345'), findsNothing);

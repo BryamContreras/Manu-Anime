@@ -294,6 +294,17 @@ class _AiringCalendarState extends State<AiringCalendar> {
                   ),
                 ),
               for (final result in results) _daySection(context, result),
+              if (_day == null &&
+                  !_availability.checking &&
+                  !retrySources &&
+                  !results.any((day) => day.failed) &&
+                  !_candidates(results, _checkedAt).any(
+                    (candidate) =>
+                        _availability.providersFor(candidate.key).isNotEmpty,
+                  ))
+                const Text(
+                  'Sin emisiones con servidores compatibles esta semana.',
+                ),
             ],
             const SizedBox(height: 14),
             Align(
@@ -318,36 +329,43 @@ class _AiringCalendarState extends State<AiringCalendar> {
         if (_availability.providersFor(_sourceKey(item, _checkedAt)).isNotEmpty)
           item,
     ];
+    if (visibleItems.isEmpty &&
+        !result.failed &&
+        (_day == null || _availability.checking)) {
+      return const SizedBox.shrink();
+    }
     return Padding(
       key: ValueKey(result.day),
       padding: const EdgeInsets.only(bottom: 22),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          OverflowBar(
-            alignment: MainAxisAlignment.spaceBetween,
-            spacing: 12,
-            overflowSpacing: 4,
-            children: [
-              Text(
-                dates.formatFullDate(result.day),
-                style: theme.textTheme.titleLarge,
-              ),
-              if (visibleItems.isNotEmpty)
+          if (visibleItems.isNotEmpty) ...[
+            OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              spacing: 12,
+              overflowSpacing: 4,
+              children: [
+                Text(
+                  dates.formatFullDate(result.day),
+                  style: theme.textTheme.titleLarge,
+                ),
                 Text(
                   visibleItems.length == 1
                       ? '1 emisión'
                       : '${visibleItems.length} emisiones',
                   style: theme.textTheme.labelMedium,
                 ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          if (visibleItems.isNotEmpty)
+              ],
+            ),
+            const SizedBox(height: 12),
             _AiringShelf(items: visibleItems, onOpenAnime: widget.onOpenAnime),
+          ],
           if (result.failed)
             CatalogError(
-              message: 'No se pudieron cargar todas las emisiones del día.',
+              message:
+                  'No se pudieron cargar todas las emisiones del '
+                  '${dates.formatFullDate(result.day)}.',
               onRetry: () => _retryDay(result.day),
             )
           else if (result.items.isEmpty ||

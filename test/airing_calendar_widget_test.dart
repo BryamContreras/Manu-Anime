@@ -202,6 +202,8 @@ void main() {
       tester.element(find.byType(AiringCalendar)),
     );
     final tomorrow = DateUtils.addDaysToDate(repository.today, 1);
+    expect(find.text(l10n.formatFullDate(repository.today)), findsNothing);
+    expect(find.text(l10n.formatFullDate(tomorrow)), findsNothing);
     await tester.tap(find.text('Toda la semana'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
@@ -215,6 +217,7 @@ void main() {
     }
     await tester.pump();
     expect(checks.map((call) => call.$1), [1, 3, 101, 103]);
+    expect(find.text(l10n.formatFullDate(tomorrow)), findsNothing);
 
     await show(active: false);
     for (final check in checks.skip(2)) {

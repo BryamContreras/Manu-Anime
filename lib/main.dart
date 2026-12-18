@@ -18,6 +18,7 @@ import 'features/account/account_screen.dart';
 import 'features/account/account_session.dart';
 import 'features/account/friends_client.dart';
 import 'features/account/premium_vip_banner.dart';
+import 'features/account/request_count_badge.dart';
 import 'features/appearance/appearance_options.dart';
 import 'features/appearance/appearance_settings.dart';
 import 'features/appearance/glass_popups.dart';
@@ -206,7 +207,19 @@ class _AppShellState extends State<_AppShell> {
   bool _resumingRecord = false;
   late final AppLifecycleListener _lifecycle;
   late bool _appFocused;
+  final _account = AccountSession.instance;
+  late final _roomInvitationClient = FriendsClient(_account);
+  Timer? _invitationPolling;
+  String? _invitationToken;
+  bool _invitationsInFlight = false;
+  bool _shellVisible = false;
+  List<RoomInvitation> _roomInvitations = const [];
   late Future<List<PlaybackRecord>> _recent = PlaybackStore.instance.recent();
+
+  int get _pendingInvitations {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return _roomInvitations.where((invite) => invite.expiresAtMs > now).length;
+  }
 
   @override
   void initState() {
@@ -216,10 +229,72 @@ class _AppShellState extends State<_AppShell> {
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) {
         final focused = state == AppLifecycleState.resumed;
-        if (focused != _appFocused) setState(() => _appFocused = focused);
+        if (focused != _appFocused) {
+          setState(() => _appFocused = focused);
+          _updateInvitationPolling();
+        }
       },
     );
+    _account.addListener(_updateInvitationPolling);
     unawaited(_migrateSavedAnimeIds());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _shellVisible = ModalRoute.isCurrentOf(context) ?? true;
+    _updateInvitationPolling();
+  }
+
+  void _updateInvitationPolling() {
+    final token = _account.tokenForRoomEndpoint(AccountSession.officialOrigin);
+    if (token != _invitationToken) {
+      _invitationToken = token;
+      if (_roomInvitations.isNotEmpty) {
+        setState(() => _roomInvitations = const []);
+      }
+      _invitationPolling?.cancel();
+      _invitationPolling = null;
+    }
+    if (token == null || !_appFocused || !_shellVisible) {
+      _invitationPolling?.cancel();
+      _invitationPolling = null;
+    } else if (_invitationPolling == null) {
+      _invitationPolling = Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => unawaited(_refreshRoomInvitations()),
+      );
+      unawaited(_refreshRoomInvitations());
+    }
+  }
+
+  Future<void> _refreshRoomInvitations() async {
+    final token = _invitationToken;
+    if (token == null || _invitationsInFlight) return;
+    _invitationsInFlight = true;
+    try {
+      final invitations = await _roomInvitationClient.roomInvitations();
+      if (mounted && token == _invitationToken) {
+        setState(() => _roomInvitations = invitations);
+      }
+    } on Exception {
+      // A temporary failure leaves the last known invitations visible.
+      if (mounted && token == _invitationToken && _roomInvitations.isNotEmpty) {
+        setState(
+          () => _roomInvitations = [
+            for (final invitation in _roomInvitations)
+              if (invitation.expiresAtMs >
+                  DateTime.now().millisecondsSinceEpoch)
+                invitation,
+          ],
+        );
+      }
+    } finally {
+      _invitationsInFlight = false;
+      if (mounted && token != _invitationToken && _invitationPolling != null) {
+        unawaited(_refreshRoomInvitations());
+      }
+    }
   }
 
   Future<void> _migrateSavedAnimeIds() async {
@@ -307,6 +382,9 @@ class _AppShellState extends State<_AppShell> {
 
   @override
   void dispose() {
+    _account.removeListener(_updateInvitationPolling);
+    _invitationPolling?.cancel();
+    _roomInvitationClient.close();
     _lifecycle.dispose();
     _episodeSources.close();
     _translator.close();
@@ -520,6 +598,7 @@ class _AppShellState extends State<_AppShell> {
         context,
         authenticatedName: profile.name,
         invitations: invitations,
+        showRequests: _pendingInvitations > 0,
         join: (name, code) async {
           final token = account.tokenForRoomEndpoint(endpoint);
           if (token == null) {
@@ -958,6 +1037,8 @@ class _AppShellState extends State<_AppShell> {
                 _SidebarItem(
                   icon: Icons.groups_outlined,
                   label: 'Unirse a una sala',
+                  selected: _pendingInvitations > 0,
+                  leading: _joinRoomIcon(),
                   onTap: _joinRoom,
                 ),
               ],
@@ -1039,7 +1120,7 @@ class _AppShellState extends State<_AppShell> {
             IconButton(
               tooltip: 'Unirse a una sala',
               onPressed: _joinRoom,
-              icon: const Icon(Icons.groups_outlined),
+              icon: _joinRoomIcon(),
             ),
           if (!wide)
             IconButton(
@@ -1049,6 +1130,25 @@ class _AppShellState extends State<_AppShell> {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _joinRoomIcon() {
+    final count = _pendingInvitations;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Icon(
+          Icons.groups_outlined,
+          color: count == 0 ? null : Theme.of(context).colorScheme.primary,
+        ),
+        if (count > 0)
+          PositionedDirectional(
+            end: -10,
+            top: -9,
+            child: RequestCountBadge(count: count),
+          ),
+      ],
     );
   }
 }

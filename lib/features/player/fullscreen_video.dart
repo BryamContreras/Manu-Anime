@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -92,6 +93,10 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
   bool _showingOptions = false;
   ({IconData icon, String text, Alignment alignment, double? level})? _notice;
 
+  bool get _touchControls =>
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+
   @override
   void initState() {
     super.initState();
@@ -163,6 +168,15 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
     _scheduleHide();
   }
 
+  void _tapVideo() {
+    if (!_touchControls || !_controlsVisible) {
+      _showControls();
+      return;
+    }
+    _controlsTimer?.cancel();
+    setState(() => _controlsVisible = false);
+  }
+
   void _togglePlayback() {
     _showControls();
     if (!widget.canControlPlayback) return;
@@ -171,6 +185,7 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
 
   void _skip(int seconds) {
     if (!widget.canControlPlayback) return;
+    if (_controlsVisible) _scheduleHide();
     final state = widget.player.state;
     final proposed = state.position + Duration(seconds: seconds);
     _seek(proposed);
@@ -276,20 +291,22 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
     return Expanded(
       flex: 2,
       child: Semantics(
-        button: widget.canControlPlayback,
-        label: widget.canControlPlayback
+        button: !_touchControls && widget.canControlPlayback,
+        label: !_touchControls && widget.canControlPlayback
             ? (left ? 'Retroceder 10 segundos' : 'Avanzar 10 segundos')
             : (left ? 'Brillo' : 'Volumen'),
         hint: left
             ? 'Desliza hacia arriba o abajo para ajustar el brillo'
             : 'Desliza hacia arriba o abajo para ajustar el volumen',
-        onTap: widget.canControlPlayback ? () => _skip(jump) : null,
+        onTap: !_touchControls && widget.canControlPlayback
+            ? () => _skip(jump)
+            : null,
         child: Listener(
           onPointerSignal: (signal) => _scroll(signal, adjust),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             excludeFromSemantics: true,
-            onTap: _showControls,
+            onTap: _tapVideo,
             onDoubleTap: widget.canControlPlayback ? () => _skip(jump) : null,
             onVerticalDragStart: left
                 ? null
@@ -386,36 +403,80 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
                   Row(
                     children: [
                       _side(left: true, height: constraints.maxHeight),
-                      Expanded(
-                        child: Semantics(
-                          button: widget.canControlPlayback,
-                          label: widget.canControlPlayback ? centerLabel : null,
-                          onTap: widget.canControlPlayback
-                              ? _togglePlayback
-                              : null,
+                      if (_touchControls)
+                        Expanded(
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
-                            excludeFromSemantics: true,
-                            onTap: _togglePlayback,
-                            child: Center(
-                              child: AnimatedSwitcher(
-                                duration: transitionDuration,
-                                child:
-                                    widget.canControlPlayback &&
-                                        !_playing &&
-                                        status == null
-                                    ? const _PlayerCenterIcon(
-                                        icon: Icons.play_arrow_rounded,
-                                      )
-                                    : const SizedBox.shrink(),
+                            onTap: _tapVideo,
+                            child: const SizedBox.expand(),
+                          ),
+                        )
+                      else
+                        Expanded(
+                          child: Semantics(
+                            button: widget.canControlPlayback,
+                            label: widget.canControlPlayback
+                                ? centerLabel
+                                : null,
+                            onTap: widget.canControlPlayback
+                                ? _togglePlayback
+                                : null,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              excludeFromSemantics: true,
+                              onTap: _togglePlayback,
+                              child: Center(
+                                child: AnimatedSwitcher(
+                                  duration: transitionDuration,
+                                  child:
+                                      widget.canControlPlayback &&
+                                          !_playing &&
+                                          status == null
+                                      ? const _PlayerCenterIcon(
+                                          icon: Icons.play_arrow_rounded,
+                                        )
+                                      : const SizedBox.shrink(),
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
                       _side(left: false, height: constraints.maxHeight),
                     ],
                   ),
+                  if (_touchControls &&
+                      widget.canControlPlayback &&
+                      status == null)
+                    Center(
+                      child: _controls(
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _touchButton(
+                              'Retroceder 10 segundos',
+                              Icons.replay_10_rounded,
+                              () => _skip(-_seekSeconds),
+                            ),
+                            const SizedBox(width: 14),
+                            _touchButton(
+                              centerLabel,
+                              _playing
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              _togglePlayback,
+                              size: 60,
+                            ),
+                            const SizedBox(width: 14),
+                            _touchButton(
+                              'Avanzar 10 segundos',
+                              Icons.forward_10_rounded,
+                              () => _skip(_seekSeconds),
+                            ),
+                          ],
+                        ),
+                        transitionDuration,
+                      ),
+                    ),
                   Center(
                     child: IgnorePointer(
                       child: AnimatedSwitcher(
@@ -487,7 +548,10 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
                     bottom: 0,
                     left: 0,
                     right: 0,
-                    child: _footer(context, transitionDuration, status),
+                    child: _controls(
+                      _footer(context, status),
+                      transitionDuration,
+                    ),
                   ),
                 ],
               ),
@@ -497,6 +561,23 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
       ),
     );
   }
+
+  Widget _touchButton(
+    String label,
+    IconData icon,
+    VoidCallback onPressed, {
+    double size = 48,
+  }) => IconButton.filled(
+    tooltip: label,
+    onPressed: onPressed,
+    iconSize: size / 2,
+    style: IconButton.styleFrom(
+      backgroundColor: Colors.black54,
+      foregroundColor: Colors.white,
+      fixedSize: Size.square(size),
+    ),
+    icon: Icon(icon),
+  );
 
   Widget _controls(Widget child, Duration duration) => IgnorePointer(
     ignoring: !_controlsVisible,
@@ -572,15 +653,17 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
     );
   }
 
-  Widget _footer(BuildContext context, Duration transition, String? status) {
+  Widget _footer(BuildContext context, String? status) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final horizontal = constraints.maxWidth >= 900 ? 28.0 : 12.0;
+        final playWidth = _touchControls && widget.canControlPlayback ? 0 : 48;
         final transportWidth = widget.showEpisodeNavigation
-            ? 144 +
+            ? playWidth +
+                  96 +
                   (widget.previousEpisodeWithAd ? 22 : 0) +
                   (widget.nextEpisodeWithAd ? 22 : 0)
-            : 48;
+            : playWidth;
         final compact =
             constraints.maxWidth <
             horizontal * 2 +
@@ -612,51 +695,51 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
                   ),
                 ),
               ),
-            _controls(
-              DecoratedBox(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Colors.transparent, Color(0xEE000000)],
-                  ),
+            DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.transparent, Color(0xEE000000)],
                 ),
-                child: SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(horizontal, 4, horizontal, 5),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _PlaybackTimeline(
-                          key: ValueKey((
-                            widget.episodeLabel,
-                            widget.canControlPlayback,
-                          )),
-                          player: widget.player,
-                          visible: _controlsVisible,
-                          seek: widget.canControlPlayback ? _seek : null,
-                          onScrubbing: (scrubbing) {
-                            _isScrubbing = scrubbing;
-                            _showControls();
-                          },
-                        ),
-                        IconButtonTheme(
-                          data: IconButtonThemeData(
-                            style: IconButton.styleFrom(
-                              foregroundColor: Colors.white,
-                              disabledForegroundColor: Colors.white38,
-                            ),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(horizontal, 4, horizontal, 5),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _PlaybackTimeline(
+                        key: ValueKey((
+                          widget.episodeLabel,
+                          widget.canControlPlayback,
+                        )),
+                        player: widget.player,
+                        visible: _controlsVisible,
+                        seek: widget.canControlPlayback ? _seek : null,
+                        onScrubbing: (scrubbing) {
+                          _isScrubbing = scrubbing;
+                          _showControls();
+                        },
+                      ),
+                      IconButtonTheme(
+                        data: IconButtonThemeData(
+                          style: IconButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            disabledForegroundColor: Colors.white38,
                           ),
-                          child: Row(
-                            children: [
-                              if (widget.showEpisodeNavigation)
-                                _episodeControl(
-                                  label: 'Episodio anterior',
-                                  onPressed: widget.onPreviousEpisode,
-                                  icon: Icons.skip_previous_rounded,
-                                  withAd: widget.previousEpisodeWithAd,
-                                ),
+                        ),
+                        child: Row(
+                          children: [
+                            if (widget.showEpisodeNavigation)
+                              _episodeControl(
+                                label: 'Episodio anterior',
+                                onPressed: widget.onPreviousEpisode,
+                                icon: Icons.skip_previous_rounded,
+                                withAd: widget.previousEpisodeWithAd,
+                              ),
+                            if (!_touchControls || !widget.canControlPlayback)
                               IconButton(
                                 tooltip: _playing ? 'Pausar' : 'Reproducir',
                                 onPressed: widget.canControlPlayback
@@ -674,49 +757,47 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
                                       : null,
                                 ),
                               ),
-                              if (widget.showEpisodeNavigation)
-                                _episodeControl(
-                                  label: 'Episodio siguiente',
-                                  onPressed: widget.onNextEpisode,
-                                  icon: Icons.skip_next_rounded,
-                                  withAd: widget.nextEpisodeWithAd,
-                                ),
-                              const Spacer(),
-                              if (widget.actions.isNotEmpty)
-                                if (compact)
-                                  IconButton(
-                                    tooltip: 'Más opciones de reproducción',
-                                    onPressed: _openActions,
-                                    icon: const Icon(Icons.more_horiz_rounded),
-                                  )
-                                else
-                                  IconTheme(
-                                    data: const IconThemeData(
-                                      color: Colors.white,
-                                    ),
-                                    child: Row(children: widget.actions),
-                                  ),
-                              if (widget.onToggleFullscreen case final toggle?)
+                            if (widget.showEpisodeNavigation)
+                              _episodeControl(
+                                label: 'Episodio siguiente',
+                                onPressed: widget.onNextEpisode,
+                                icon: Icons.skip_next_rounded,
+                                withAd: widget.nextEpisodeWithAd,
+                              ),
+                            const Spacer(),
+                            if (widget.actions.isNotEmpty)
+                              if (compact)
                                 IconButton(
-                                  tooltip: widget.isFullscreen
-                                      ? 'Salir de pantalla completa'
-                                      : 'Pantalla completa',
-                                  onPressed: toggle,
-                                  icon: Icon(
-                                    widget.isFullscreen
-                                        ? Icons.fullscreen_exit_rounded
-                                        : Icons.fullscreen_rounded,
+                                  tooltip: 'Más opciones de reproducción',
+                                  onPressed: _openActions,
+                                  icon: const Icon(Icons.more_horiz_rounded),
+                                )
+                              else
+                                IconTheme(
+                                  data: const IconThemeData(
+                                    color: Colors.white,
                                   ),
+                                  child: Row(children: widget.actions),
                                 ),
-                            ],
-                          ),
+                            if (widget.onToggleFullscreen case final toggle?)
+                              IconButton(
+                                tooltip: widget.isFullscreen
+                                    ? 'Salir de pantalla completa'
+                                    : 'Pantalla completa',
+                                onPressed: toggle,
+                                icon: Icon(
+                                  widget.isFullscreen
+                                      ? Icons.fullscreen_exit_rounded
+                                      : Icons.fullscreen_rounded,
+                                ),
+                              ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              transition,
             ),
           ],
         );
