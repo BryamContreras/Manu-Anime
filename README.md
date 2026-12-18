@@ -61,6 +61,8 @@ La búsqueda por episodio usa los títulos equivalentes de AniList para identifi
 
 En Android el brillo se aplica a la ventana de reproducción. En Windows ajusta la imagen del video. La velocidad, los subtítulos y el selector de audio para videos con varias pistas están en la esquina inferior derecha. Usa la flecha superior para volver a los servidores.
 
+En Android 8.0 o posterior, al cambiar de app durante la reproducción, el video sigue en una miniventana si el dispositivo admite Picture-in-Picture. También funciona dentro de una sala. [Picture-in-Picture en Android](https://developer.android.com/develop/ui/views/picture-in-picture).
+
 Los botones de episodio anterior y siguiente aparecen junto al control de reproducción. En una sala móvil, el video se muestra sobre el chat. Pantalla completa gira el reproductor a horizontal y el botón de sala de los controles abre el chat como panel. La flecha para regresar sale de la sala. Si el chat está cerrado, los mensajes recientes se desplazan por la parte superior del video. **Saltar OP** aparece al llegar a los cinco segundos del episodio y avanza 85 segundos desde la posición actual. Puedes cerrarlo con ×. En una sala, el anfitrión controla el salto y el cambio de episodio.
 
 **Siguiente episodio automático** viene activado en Ajustes. Al terminar un episodio, el reproductor intenta abrir el siguiente si está disponible. En una sala se aplica la preferencia del anfitrión.
@@ -69,13 +71,15 @@ Usa el botón de descarga en la lista de episodios o en el reproductor. Desde la
 
 Las descargas de episodios requieren un archivo compatible, como MP4 o WebM. Si una fuente solo ofrece una lista HLS o DASH, se busca otro servidor que entregue el archivo. **Descargas** también permite importar un video local o añadir un enlace directo desde su menú. El progreso de reproducción se guarda en el dispositivo.
 
-## Salas privadas
+## Salas
 
 Para entrar a una sala, inicia sesión con tu cuenta de Manu Anime. Las cuentas Estándar pueden unirse y solo las cuentas Premium pueden crear salas. El chat muestra «Se ha unido» y «Se ha ido» con el nombre de la persona. Todos pueden pulsar los avatares apilados para ver a los participantes e invitar amigos. Las invitaciones llegan a **Unirse a una sala → Solicitudes** y vencen a los 30 minutos. El anfitrión puede hacer clic derecho en un mensaje, mantenerlo pulsado en móvil o usar el menú de cada persona para expulsarla, transferir el rol de anfitrión o banear su cuenta mientras exista esa sala.
 
 Las cuentas de Manu Anime se validan en [su servicio oficial de salas en Cloudflare](rooms-cloudflare/README.md). Si tienes otra dirección guardada en **Ajustes → Servicio de salas**, la app te ofrece usar el servicio oficial al crear o unirte a una sala.
 
 Reproduce un episodio del catálogo y pulsa **Crear sala** en los controles del video. El anfitrión puede ver y copiar el código de ocho caracteres. Quien recibe el código abre **Unirse a una sala** desde Inicio. El anfitrión puede pausar, buscar otra posición y cambiar de episodio para todos. Cada dispositivo abre su propia fuente de video, con preferencia por la misma fuente y el mismo idioma. Al cerrar la sala, los participantes vuelven a Inicio.
+
+El engranaje del chat agrupa el código, el estado, las invitaciones, el cambio de episodio y la salida. Las salas empiezan privadas y el anfitrión puede cambiar su estado. En **Mi cuenta → Amigos**, haz clic derecho o mantén pulsado a un amigo para eliminarlo o unirte a su sala. El acceso desde Amigos requiere una sala pública o una invitación vigente. La pestaña **Solicitudes** muestra cuántas invitaciones o solicitudes recibidas quedan pendientes.
 
 Desde **Iniciar sesión** puedes abrir el acceso con Google en tu navegador. En **Mi cuenta** se editan el nombre y la foto que ven los compañeros de sala. La cuenta requiere que el cliente OAuth esté [configurado en el servicio de Cloudflare](rooms-cloudflare/README.md#acceso-con-google).
 

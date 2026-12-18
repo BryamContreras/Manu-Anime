@@ -13,6 +13,10 @@ const roomNameLimit = 30;
 const roomChatLimit = 400;
 const _chatHistoryLimit = 60;
 final _roomCodePattern = RegExp(r'^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$');
+final _accountIdPattern = RegExp(
+  r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$',
+  caseSensitive: false,
+);
 
 String normalizeRoomCode(String value) =>
     value.toUpperCase().replaceAll(RegExp(r'[\s-]'), '');
@@ -293,6 +297,8 @@ class RoomSession extends ChangeNotifier {
   String? _participantId;
   late String _code;
   late bool _isHost;
+  bool _isPublic = false;
+  ({bool value, Completer<void> confirmation})? _visibilityChange;
   late RoomPlaybackState _state;
   bool _hostConnected = false;
   int _members = 0;
@@ -302,6 +308,8 @@ class RoomSession extends ChangeNotifier {
 
   String get code => _code;
   bool get isHost => _isHost;
+  bool get isPublic => _isPublic;
+  String? get presenceCode => canInviteFriends ? _code : null;
   String? get participantId => _participantId;
   RoomPlaybackState get state => _state;
   List<RoomChatMessage> get messages => _messages;
@@ -355,6 +363,7 @@ class RoomSession extends ChangeNotifier {
     Uri endpoint,
     Map<String, Object?> command, {
     String? sessionToken,
+    Duration timeout = const Duration(seconds: 75),
   }) async {
     final socketEndpoint = _socketEndpoint(endpoint);
     if (socketEndpoint == null) {
@@ -367,7 +376,7 @@ class RoomSession extends ChangeNotifier {
       isOfficialRoomEndpoint(socketEndpoint) ? sessionToken : null,
     );
     try {
-      await session._connect(command, const Duration(seconds: 75));
+      await session._connect(command, timeout);
       return session;
     } catch (_) {
       session.dispose();
@@ -375,8 +384,53 @@ class RoomSession extends ChangeNotifier {
     }
   }
 
+  static Future<RoomSession> joinFriend({
+    required Uri endpoint,
+    required String friendId,
+    required String name,
+    required String sessionToken,
+  }) async {
+    if (sessionToken.trim().isEmpty || !isOfficialRoomEndpoint(endpoint)) {
+      throw const RoomException(
+        'Inicia sesión en el servicio oficial para unirte a un amigo.',
+        code: 'account_required',
+      );
+    }
+    if (!_accountIdPattern.hasMatch(friendId)) {
+      throw const RoomException('La cuenta de tu amigo no es válida.');
+    }
+    return _start(
+      endpoint,
+      {'type': 'join_friend', 'friendId': friendId, 'name': _memberName(name)},
+      sessionToken: sessionToken,
+      timeout: const Duration(seconds: 12),
+    );
+  }
+
   Duration estimatedPosition() =>
       _state.positionAt(_clock.elapsedMilliseconds + _serverClockOffsetMs);
+
+  Future<void> setVisibility(bool isPublic) async {
+    if (!connected || !_isHost) {
+      throw const RoomException(
+        'Solo el anfitrión conectado puede cambiar el estado de la sala.',
+      );
+    }
+    if (isPublic == _isPublic || _visibilityChange != null) return;
+    final change = (value: isPublic, confirmation: Completer<void>());
+    _visibilityChange = change;
+    try {
+      _send({'type': 'visibility', 'isPublic': isPublic});
+      await change.confirmation.future.timeout(
+        const Duration(seconds: 8),
+        onTimeout: () => throw const RoomException(
+          'La sala tardó demasiado en confirmar el cambio de estado.',
+        ),
+      );
+    } finally {
+      _visibilityChange = null;
+    }
+  }
 
   void publishPlayback({
     required RoomMedia media,
@@ -441,6 +495,8 @@ class RoomSession extends ChangeNotifier {
         headers: {
           'X-Manu-Room-Action': action,
           if (command['code'] case final String code) 'X-Manu-Room-Code': code,
+          if (command['friendId'] case final String friendId)
+            'X-Manu-Room-Friend': friendId,
           if (_sessionToken case final token?) 'Authorization': 'Bearer $token',
         },
         customClient: client,
@@ -484,6 +540,20 @@ class RoomSession extends ChangeNotifier {
             'Tu sesión ya no es válida. Vuelve a iniciar sesión.',
             code: 'invalid_session',
           );
+        }
+        if (action == 'join_friend') {
+          if (error.httpStatusCode == HttpStatus.forbidden) {
+            throw const RoomException(
+              'Solo puedes entrar si la sala es pública o tienes una invitación.',
+              code: 'room_private',
+            );
+          }
+          if (error.httpStatusCode == HttpStatus.notFound) {
+            throw const RoomException(
+              'Tu amigo no está en una sala activa.',
+              code: 'room_not_found',
+            );
+          }
         }
         if (error.httpStatusCode == HttpStatus.notFound && action != 'create') {
           throw const RoomException(
@@ -542,6 +612,19 @@ class RoomSession extends ChangeNotifier {
           if (self != null) _isHost = self.isHost;
           _participants = participants;
           notifyListeners();
+        case 'visibility':
+          if (!handshake.isCompleted) return;
+          final isPublic = _boolean(data, 'isPublic');
+          final change = _visibilityChange;
+          if (change != null &&
+              change.value == isPublic &&
+              !change.confirmation.isCompleted) {
+            change.confirmation.complete();
+          }
+          if (_isPublic != isPublic) {
+            _isPublic = isPublic;
+            notifyListeners();
+          }
         case 'message':
           if (!handshake.isCompleted) return;
           final message = RoomChatMessage._fromJson(_object(data['message']));
@@ -557,6 +640,8 @@ class RoomSession extends ChangeNotifier {
           );
           if (!handshake.isCompleted) {
             handshake.completeError(error);
+          } else if (data['operation'] == 'visibility') {
+            _rejectVisibilityChange(error);
           } else {
             _errorMessage = error.message;
             notifyListeners();
@@ -610,6 +695,7 @@ class RoomSession extends ChangeNotifier {
     _resumeToken = token;
     _participantId = participantId;
     _isHost = host;
+    _isPublic = data['isPublic'] == true;
     _members = members;
     _hostConnected = hostConnected;
     _messages = messages;
@@ -647,6 +733,13 @@ class RoomSession extends ChangeNotifier {
     if (socket?.readyState == WebSocket.open) socket!.add(jsonEncode(message));
   }
 
+  void _rejectVisibilityChange(RoomException error) {
+    final confirmation = _visibilityChange?.confirmation;
+    if (confirmation != null && !confirmation.isCompleted) {
+      confirmation.completeError(error);
+    }
+  }
+
   void _connectionLost(WebSocket socket, Completer<void> handshake) {
     if (!identical(_socket, socket)) return;
     _socket = null;
@@ -661,6 +754,9 @@ class RoomSession extends ChangeNotifier {
       return;
     }
     if (!connected || _resumeToken == null) return;
+    _rejectVisibilityChange(
+      const RoomException('Se interrumpió la conexión con la sala.'),
+    );
     _pendingPing = null;
     _status = RoomConnectionStatus.reconnecting;
     _errorMessage = null;
@@ -704,6 +800,9 @@ class RoomSession extends ChangeNotifier {
     if (_status == RoomConnectionStatus.ended) return;
     _status = RoomConnectionStatus.ended;
     _errorMessage = message;
+    _rejectVisibilityChange(
+      RoomException(message ?? 'Se cerró la conexión con la sala.'),
+    );
     _resumeToken = null;
     _retry?.cancel();
     _connectingClient?.close(force: true);

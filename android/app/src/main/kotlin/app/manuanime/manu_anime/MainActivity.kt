@@ -1,6 +1,8 @@
 package app.manuanime.manu_anime
 
+import android.app.PictureInPictureUiState
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.provider.Settings
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -18,9 +20,11 @@ class MainActivity : FlutterActivity() {
 
     private var fullscreenState: FullscreenState? = null
     private val channelName = "app.manuanime/player_fullscreen"
+    private var pictureInPicture: PlayerPictureInPicture? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        pictureInPicture = PlayerPictureInPicture(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -49,9 +53,36 @@ class MainActivity : FlutterActivity() {
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         exitFullscreen()
+        pictureInPicture?.close()
+        pictureInPicture = null
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler(null)
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        pictureInPicture?.onUserLeaveHint()
+    }
+
+    override fun onPictureInPictureModeChanged(active: Boolean, configuration: Configuration) {
+        super.onPictureInPictureModeChanged(active, configuration)
+        pictureInPicture?.onModeChanged(active)
+    }
+
+    override fun onPictureInPictureUiStateChanged(state: PictureInPictureUiState) {
+        super.onPictureInPictureUiStateChanged(state)
+        pictureInPicture?.onUiStateChanged(state)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        pictureInPicture?.onVisibilityChanged(true)
+    }
+
+    override fun onStop() {
+        pictureInPicture?.onVisibilityChanged(false)
+        super.onStop()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

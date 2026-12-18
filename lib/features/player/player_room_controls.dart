@@ -35,9 +35,13 @@ extension _RoomControls on _PlayerScreenState {
       ),
     );
     if (openAccount == true && mounted) {
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(builder: (_) => const AccountScreen()),
-      );
+      if (_roomOptions?.openAccount case final open?) {
+        await open();
+      } else {
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(builder: (_) => const AccountScreen()),
+        );
+      }
     }
     return false;
   }
@@ -287,6 +291,7 @@ extension _RoomControls on _PlayerScreenState {
     if (!mounted ||
         currentRoom == null ||
         _leaveEndedRoom(currentRoom) ||
+        !_androidPlaybackVisible ||
         _initializing) {
       return;
     }
@@ -299,7 +304,7 @@ extension _RoomControls on _PlayerScreenState {
       do {
         _roomSyncPending = false;
         final room = _room;
-        if (room == null || !mounted) return;
+        if (room == null || !mounted || !_androidPlaybackVisible) return;
         await _applyRoomState(room);
       } while (_roomSyncPending);
     } catch (_) {
@@ -340,6 +345,7 @@ extension _RoomControls on _PlayerScreenState {
         (duration <= Duration.zero || target < duration);
     bool stillCurrent() =>
         mounted &&
+        _androidPlaybackVisible &&
         _fullscreen &&
         _room == room &&
         room.connected &&

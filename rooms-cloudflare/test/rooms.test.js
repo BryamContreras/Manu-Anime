@@ -118,9 +118,69 @@ async function roomsService(t, { watchdogMs } = {}) {
 async function setupFriends({ social, db }) {
   await applyAccountMigration(db, '0003_social.sql');
   await applyAccountMigration(db, '0004_room_invitations.sql');
+  await applyAccountMigration(db, '0005_room_presence.sql');
   assert.equal((await social('/v1/social/requests', premium, 'POST', { accountId: standardId })).status, 200);
   assert.equal((await social(`/v1/social/requests/${premiumId}`, standard, 'PATCH', { action: 'accept' })).status, 200);
 }
+
+test('friend joins require live membership, friendship and public visibility or invitation', async (t) => {
+  const service = await roomsService(t);
+  await setupFriends(service);
+  const { client: host, opened: room } = await service.create();
+  assert.equal(room.isPublic, false);
+  await host.next('presence', ({ members }) => members === 1);
+  const presence = (credentials, status, roomCode) => service.social(
+    '/v1/social/presence', credentials, 'POST', { status, roomCode },
+  );
+  const follow = (credentials = standard, friendId = premiumId) => service.connect('join_friend', undefined, {
+    headers: { ...credentials.headers, 'X-Manu-Room-Friend': friendId },
+  });
+  const change = async (isPublic) => {
+    host.send({ type: 'visibility', isPublic });
+    assert.deepEqual(await host.next('visibility'), { type: 'visibility', isPublic });
+  };
+  const followHost = { type: 'join_friend', friendId: premiumId };
+
+  assert.equal((await presence(premium, 'in_room', room.code)).status, 200);
+  await assert.rejects(follow(), /Unexpected server response: 403/);
+  const { client: codeGuest } = await service.join(room.code, null, standard);
+  codeGuest.send({ type: 'visibility', isPublic: true });
+  assert.equal((await codeGuest.next('error')).operation, 'visibility');
+  assert.equal((await presence(standard, 'in_room', room.code)).status, 200);
+  codeGuest.send({ type: 'leave' });
+  await host.next('presence', ({ members }) => members === 1);
+
+  await change(true);
+  await change(true);
+  await assert.rejects(follow(premium, standardId), /Unexpected server response: 404/);
+  const publicGuest = await follow();
+  publicGuest.send(followHost);
+  assert.equal((await publicGuest.next('room')).isPublic, true);
+  publicGuest.send({ type: 'leave' });
+  await host.next('presence', ({ members }) => members === 1);
+
+  const opening = await follow();
+  await change(false);
+  opening.send(followHost);
+  assert.equal((await opening.next('error')).code, 'room_private');
+
+  assert.equal((await service.social(invitationPath, premium, 'POST', {
+    accountId: standardId, roomCode: room.code,
+  })).status, 200);
+  assert.equal((await presence(premium, 'online')).status, 200);
+  const invited = await follow();
+  invited.send(followHost);
+  assert.equal((await invited.next('room')).isPublic, false);
+  invited.send({ type: 'leave' });
+  await host.next('presence', ({ members }) => members === 1);
+
+  await service.db.prepare('UPDATE room_invitations SET expires_at = 1').run();
+  assert.equal((await presence(premium, 'in_room', room.code)).status, 200);
+  await assert.rejects(follow(), /Unexpected server response: 403/);
+  await change(true);
+  assert.equal((await service.social(`/v1/social/friends/${premiumId}`, standard, 'DELETE')).status, 200);
+  await assert.rejects(follow(), /Unexpected server response: 403/);
+});
 
 test('room invitations are private, require accepted friendship and membership, and expire', async (t) => {
   const service = await roomsService(t);

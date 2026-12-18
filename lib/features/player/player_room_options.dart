@@ -16,6 +16,7 @@ class PlayerRoomOptions {
     required this.hasEpisode,
     this.legacyAnimeId,
     this.session,
+    this.openAccount,
   });
 
   final int animeId;
@@ -26,6 +27,7 @@ class PlayerRoomOptions {
   final Future<List<EpisodeVideoSource>> Function(int episode) loadSources;
   final Future<bool> Function(int episode) hasEpisode;
   final RoomSession? session;
+  final Future<void> Function()? openAccount;
 }
 
 RoomMedia roomMediaFor(int animeId, int episode, EpisodeVideoSource source) =>

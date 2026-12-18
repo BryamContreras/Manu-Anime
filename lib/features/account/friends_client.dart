@@ -144,6 +144,9 @@ class FriendsClient {
   Future<void> respond(String accountId, FriendRequestAction action) =>
       _request('PATCH', ['requests', accountId], body: {'action': action.name});
 
+  Future<void> removeFriend(String accountId) =>
+      _request('DELETE', ['friends', accountId]);
+
   Future<List<RoomInvitation>> roomInvitations() async {
     final data = await _request('GET', const ['room-invitations']);
     final now = DateTime.now().millisecondsSinceEpoch;

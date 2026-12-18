@@ -1,5 +1,6 @@
 import { authenticatedAccountSession, HttpError, profileFor, readObject } from './auth.js';
 import { dismissRoomInvitation, listRoomInvitations, sendRoomInvitation } from './room-invitations.js';
+import { roomCodePattern } from './room-code.js';
 
 const accountIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const presenceTtlMs = 210_000;
@@ -9,6 +10,7 @@ const attempts = new Map();
 const presenceLabels = { 1: 'online', 2: 'in_room' };
 const searchAccents = { á: 'a', é: 'e', í: 'i', ó: 'o', ú: 'u', ü: 'u', ñ: 'n' };
 const roomInvitationsPath = '/v1/social/room-invitations';
+const friendsPath = '/v1/social/friends';
 
 function response(value, status = 200) {
   return Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -57,6 +59,35 @@ function otherAccount(id, ownId) {
 }
 
 const pair = (ownId, otherId) => ownId < otherId ? [ownId, otherId] : [otherId, ownId];
+
+export async function friendRoomCandidates(db, ownId, accountId, now) {
+  const friendId = otherAccount(accountId, ownId);
+  const [low, high] = pair(ownId, friendId);
+  const [friendship, rooms] = await db.batch([
+    db.prepare(`SELECT account_low FROM account_friendships
+      WHERE account_low = ?1 AND account_high = ?2 AND accepted_at IS NOT NULL`).bind(low, high),
+    db.prepare(`SELECT room_code FROM (
+        SELECT p.room_code, p.expires_at, 1 AS reported
+        FROM account_sessions s JOIN account_presence p ON p.token_hash = s.token_hash
+        WHERE s.account_id = ?1 AND s.expires_at > ?3 AND p.expires_at > ?3
+          AND p.status = 2 AND p.room_code IS NOT NULL
+        UNION ALL
+        SELECT room_code, expires_at, 0 AS reported FROM room_invitations
+        WHERE sender_id = ?1 AND recipient_id = ?2 AND expires_at > ?3
+      ) GROUP BY room_code ORDER BY MAX(reported) DESC, MAX(expires_at) DESC LIMIT 8`)
+      .bind(friendId, ownId, now),
+  ]);
+  if (!friendship.results[0]) throw new HttpError(403, 'La cuenta elegida no está en tus amigos.');
+  return { friendId, codes: rooms.results.map(({ room_code }) => room_code).filter((code) => roomCodePattern.test(code)) };
+}
+
+async function removeFriend(db, ownId, accountId) {
+  const other = otherAccount(accountId, ownId);
+  const [low, high] = pair(ownId, other);
+  await db.prepare(`DELETE FROM account_friendships
+    WHERE account_low = ?1 AND account_high = ?2 AND accepted_at IS NOT NULL`).bind(low, high).run();
+  return response({ ok: true });
+}
 
 async function listFriends(db, ownId, origin, now) {
   const { results } = await db.prepare(`
@@ -163,7 +194,7 @@ async function changeRequest(db, ownId, accountId, action, now) {
   return response({ ok: true });
 }
 
-async function updatePresence(db, tokenHash, status, now) {
+async function updatePresence(db, tokenHash, status, roomCode, now) {
   if (status === 'offline') {
     await db.prepare('DELETE FROM account_presence WHERE token_hash = ?').bind(tokenHash).run();
     return response({ ok: true });
@@ -171,13 +202,19 @@ async function updatePresence(db, tokenHash, status, now) {
   if (status !== 'online' && status !== 'in_room') {
     throw new HttpError(400, 'El estado de conexión no es válido.');
   }
+  const code = status === 'in_room' && roomCode != null ? roomCode : null;
+  if (code !== null && (typeof code !== 'string' || !roomCodePattern.test(code))) {
+    throw new HttpError(400, 'El código de sala no es válido.');
+  }
   await db.prepare(`
-    INSERT INTO account_presence (token_hash, status, expires_at)
-    SELECT token_hash, ?1, min(expires_at, ?2)
+    INSERT INTO account_presence (token_hash, status, expires_at, room_code)
+    SELECT token_hash, ?1, min(expires_at, ?2), ?6
     FROM account_sessions WHERE token_hash = ?3 AND expires_at > ?4
-    ON CONFLICT (token_hash) DO UPDATE SET status = excluded.status, expires_at = excluded.expires_at
-    WHERE account_presence.status <> excluded.status OR account_presence.expires_at <= excluded.expires_at - ?5
-  `).bind(status === 'in_room' ? 2 : 1, now + presenceTtlMs, tokenHash, now, presenceWriteIntervalMs).run();
+    ON CONFLICT (token_hash) DO UPDATE SET status = excluded.status, expires_at = excluded.expires_at,
+      room_code = excluded.room_code
+    WHERE account_presence.status <> excluded.status OR account_presence.room_code IS NOT excluded.room_code
+      OR account_presence.expires_at <= excluded.expires_at - ?5
+  `).bind(status === 'in_room' ? 2 : 1, now + presenceTtlMs, tokenHash, now, presenceWriteIntervalMs, code).run();
   return response({ ok: true });
 }
 
@@ -212,7 +249,7 @@ export async function handleSocialRequest(request, env) {
       return response({ ok: true });
     }
     if (request.method === 'GET') {
-      if (pathname === '/v1/social/friends') {
+      if (pathname === friendsPath) {
         checkRate(id, 'read', now);
         return await listFriends(db, id, origin, now);
       }
@@ -224,6 +261,10 @@ export async function handleSocialRequest(request, env) {
         checkRate(id, 'search', now);
         return await searchAccounts(db, id, origin, url.searchParams.get('q'));
       }
+    }
+    if (pathname.startsWith(`${friendsPath}/`) && request.method === 'DELETE') {
+      checkRate(id, 'change', now);
+      return await removeFriend(db, id, pathname.slice(friendsPath.length + 1));
     }
     if (pathname === '/v1/social/requests' && request.method === 'POST') {
       checkRate(id, 'change', now);
@@ -237,8 +278,8 @@ export async function handleSocialRequest(request, env) {
     }
     if (pathname === '/v1/social/presence' && request.method === 'POST') {
       checkRate(id, 'presence', now);
-      const { status } = await readObject(request);
-      return await updatePresence(db, session.tokenHash, status, now);
+      const { status, roomCode } = await readObject(request);
+      return await updatePresence(db, session.tokenHash, status, roomCode, now);
     }
     throw new HttpError(404, 'Ruta no encontrada.');
   } catch (error) {

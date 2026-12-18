@@ -20,6 +20,7 @@ import 'fullscreen_video.dart';
 import 'media_source_picker.dart';
 import 'playback_store.dart';
 import 'player_fullscreen_mode.dart';
+import 'player_picture_in_picture.dart';
 import 'player_room_options.dart';
 import 'server_latency.dart';
 
@@ -81,6 +82,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   StreamSubscription<String>? _errorSubscription;
   StreamSubscription<bool>? _completionSubscription;
   StreamSubscription<VideoParams>? _videoSubscription;
+  StreamSubscription<bool>? _pictureInPicturePlayback;
+  PlayerPictureInPicture? _pictureInPicture;
+  bool _androidPlaybackVisible = true;
   Timer? _checkpoint;
   AppLifecycleListener? _lifecycle;
   PlaybackRecord? _previous;
@@ -213,6 +217,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
+    if (PlayerPictureInPicture.usesAndroidLifecycle) {
+      _pictureInPicture = PlayerPictureInPicture(_androidVisibilityChanged);
+    }
     _lifecycle = AppLifecycleListener(
       onHide: () => unawaited(_saveProgress()),
       onPause: () => unawaited(_saveProgress()),
@@ -421,6 +428,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _leavingFullscreen = true;
       _pendingServer = null;
     });
+    _updatePictureInPicture();
     final exit = wasImmersive ? _changeWindowMode(false) : Future<void>.value();
     try {
       await Future.wait([
@@ -706,16 +714,77 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
     _videoSubscription = player.stream.videoParams.listen((video) {
       if ((video.w ?? 0) > 0 && (video.h ?? 0) > 0) _finishStartup(true);
+      _updatePictureInPicture();
     });
+    if (_pictureInPicture != null) {
+      _pictureInPicturePlayback = player.stream.playing.distinct().listen((
+        playing,
+      ) {
+        _updatePictureInPicture();
+        if (playing && !_androidPlaybackVisible) unawaited(_pauseHiddenVideo());
+      });
+    }
     _completionSubscription = player.stream.completed.distinct().listen((
       completed,
     ) {
+      _updatePictureInPicture();
       if (completed) _onPlaybackCompleted(player);
     });
     _checkpoint = Timer.periodic(
       const Duration(seconds: 6),
       (_) => unawaited(_saveProgress()),
     );
+  }
+
+  void _updatePictureInPicture() {
+    final pictureInPicture = _pictureInPicture;
+    final state = _player?.state;
+    if (pictureInPicture == null || state == null) return;
+    final video = state.videoParams;
+    final width = video.dw ?? video.w ?? 0;
+    final height = video.dh ?? video.h ?? 0;
+    final rotated = video.rotate == 90 || video.rotate == 270;
+    final eligible =
+        _androidPlaybackVisible &&
+        _fullscreen &&
+        !_opening &&
+        _error == null &&
+        state.playing &&
+        (_room?.state.playing ?? true) &&
+        !state.completed &&
+        width > 0 &&
+        height > 0;
+    pictureInPicture.update(
+      _controller,
+      eligible ? (rotated ? height / width : width / height) : null,
+    );
+  }
+
+  void _androidVisibilityChanged(bool visible) {
+    if (!mounted || _androidPlaybackVisible == visible) return;
+    _androidPlaybackVisible = visible;
+    _updatePictureInPicture();
+    if (visible) {
+      if (_room != null) unawaited(_syncRoom());
+    } else {
+      unawaited(_pauseHiddenVideo());
+    }
+  }
+
+  Future<void> _pauseHiddenVideo() async {
+    final player = _player;
+    if (_androidPlaybackVisible || player == null || !player.state.playing) {
+      return;
+    }
+    try {
+      await player.pause();
+      if (mounted && !_androidPlaybackVisible && _player == player) {
+        if (_room?.state.playing == true) _publishRoom(playing: false);
+        await _saveProgress();
+      }
+    } catch (_) {
+      // The player can be disposed as the app stops.
+    }
   }
 
   void _onPlaybackCompleted(Player player) {
@@ -787,6 +856,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _savedCompleted = false;
       _timelineObserved = false;
     });
+    _updatePictureInPicture();
     Player? mutedPlayer;
     double? previousVolume;
     try {
@@ -864,7 +934,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
           // The player may have been disposed while opening the source.
         }
       }
-      if (mounted) setState(() => _opening = false);
+      if (mounted) {
+        setState(() => _opening = false);
+        _updatePictureInPicture();
+      }
     }
   }
 
@@ -993,6 +1066,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     _checkpoint?.cancel();
     _lifecycle?.dispose();
+    _pictureInPicture?.dispose();
+    _pictureInPicture = null;
     _probeClient?.close();
     _probeClient = null;
     if (_immersive) unawaited(_changeWindowMode(false));
@@ -1001,6 +1076,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     unawaited(_errorSubscription?.cancel());
     unawaited(_completionSubscription?.cancel());
     unawaited(_videoSubscription?.cancel());
+    unawaited(_pictureInPicturePlayback?.cancel());
     unawaited(_player?.dispose());
     super.dispose();
   }

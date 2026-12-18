@@ -76,4 +76,6 @@ Las cuentas pueden buscar por el inicio del nombre y enviar solicitudes. La amis
 
 La migración `0004_room_invitations.sql` habilita las invitaciones privadas entre amigos confirmados. La cuenta que envía la invitación debe estar conectada a la sala. Las invitaciones aparecen en **Unirse a una sala → Solicitudes** y caducan a los 30 minutos.
 
+La migración `0005_room_presence.sql` permite localizar la sala de un amigo a partir de su presencia por dispositivo. Desde **Amigos**, la conexión requiere una amistad aceptada, que el amigo siga conectado y que la sala sea pública o que exista una invitación vigente para quien se une. El servidor verifica estas condiciones al conectar. Las salas comienzan privadas, el anfitrión puede cambiar el estado y quienes tienen el código pueden seguir usándolo para entrar.
+
 El anfitrión puede expulsar o banear a un participante. El veto se aplica a la cuenta verificada en todas sus conexiones y se elimina al cerrarse la sala.

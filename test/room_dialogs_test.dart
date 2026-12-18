@@ -2,11 +2,13 @@ import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:manu_anime/features/account/account_session.dart';
 import 'package:manu_anime/features/account/friends_client.dart';
+import 'package:manu_anime/features/account/request_count_badge.dart';
 import 'package:manu_anime/features/rooms/room_client.dart';
 import 'package:manu_anime/features/rooms/room_dialogs.dart';
 
@@ -60,6 +62,17 @@ void main() {
       final guest = _RoomSession();
       addTearDown(host.dispose);
       addTearDown(guest.dispose);
+      final clipboard = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboard.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
 
       Future<void> show(RoomSession session) async {
         await tester.pumpWidget(
@@ -74,31 +87,79 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        if (height < 400) {
-          await tester.tap(find.byTooltip('Opciones de la sala'));
-          await tester.pumpAndSettle();
-        }
+        expect(find.textContaining(session.code), findsNothing);
+        expect(find.byTooltip('Copiar código'), findsNothing);
+        await tester.tap(find.byTooltip('Ajustes de la sala'));
+        await tester.pumpAndSettle();
       }
 
       await show(guest);
       expect(find.textContaining(guest.code), findsNothing);
       expect(find.byTooltip('Copiar código'), findsNothing);
-      expect(find.text('Copiar código'), findsNothing);
-      if (height < 400) {
-        await tester.tapAt(const Offset(750, 410));
-        await tester.pumpAndSettle();
-      }
+      expect(find.text('Estado de la sala'), findsNothing);
+      expect(find.text('Invitar amigos'), findsOneWidget);
+      expect(find.text('Salir de la sala'), findsOneWidget);
+      await tester.tapAt(const Offset(750, 410));
+      await tester.pumpAndSettle();
 
       await show(host);
       expect(find.textContaining(host.code), findsOneWidget);
-      expect(
-        height < 400
-            ? find.text('Copiar código')
-            : find.byTooltip('Copiar código'),
-        findsOneWidget,
-      );
+      expect(find.byTooltip('Copiar código'), findsOneWidget);
+      expect(find.text('Estado de la sala'), findsOneWidget);
+      expect(find.text('Privada'), findsOneWidget);
+      await tester.tap(find.byTooltip('Copiar código'));
+      await tester.pumpAndSettle();
+      expect(clipboard, [host.code]);
+      expect(find.text('Código copiado'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Ajustes de la sala'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Estado de la sala'));
+      await tester.pumpAndSettle();
+      expect(host.visibilityChanges, [true]);
+      expect(find.text('Sala pública'), findsOneWidget);
+      expect(find.text('Estado de la sala'), findsNothing);
     });
   }
+
+  testWidgets('puts room settings beside the close button on desktop', (
+    tester,
+  ) async {
+    final session = _HostingRoomSession();
+    addTearDown(session.dispose);
+    var episodeChanges = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showRoomPanel(
+                context,
+                session,
+                onChangeEpisode: () => episodeChanges++,
+              ),
+              child: const Text('Abrir chat'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Abrir chat'));
+    await tester.pumpAndSettle();
+
+    final settings = find.byTooltip('Ajustes de la sala');
+    final close = find.byType(CloseButton);
+    final gap = tester.getRect(close).left - tester.getRect(settings).right;
+    expect(gap, inInclusiveRange(0, 8));
+    expect(find.text('Cambiar episodio'), findsNothing);
+    await tester.tap(settings);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cambiar episodio'));
+    await tester.pumpAndSettle();
+
+    expect(episodeChanges, 1);
+    expect(close, findsNothing);
+  });
 
   testWidgets('shows a join and leave in chat, attributed to the member', (
     tester,
@@ -169,7 +230,7 @@ void main() {
       await tester.tap(find.text('Abrir chat'));
       await tester.pumpAndSettle();
 
-      expect(find.byTooltip('Opciones de la sala'), findsOneWidget);
+      expect(find.byTooltip('Ajustes de la sala'), findsOneWidget);
       expect(find.text('Mensaje del anfitrión'), findsOneWidget);
       final field = find.byType(TextField);
       expect(tester.getRect(field).bottom, lessThan(size.height - keyboard));
@@ -339,8 +400,10 @@ void main() {
     );
     await tester.tap(find.text('Abrir sala'));
     await tester.pumpAndSettle();
-    expect(requests, isEmpty);
+    expect(requests, [('GET', '/v1/social/room-invitations')]);
     expect(find.text('Código de la sala'), findsOneWidget);
+    RequestCountBadge badge() => tester.widget(find.byType(RequestCountBadge));
+    expect(badge().count, 2);
     await tester.tap(find.text('Solicitudes'));
     await tester.pumpAndSettle();
     expect(find.text('Lia'), findsOneWidget);
@@ -349,6 +412,7 @@ void main() {
     await tester.tap(find.text('Rechazar').last);
     await tester.pumpAndSettle();
     expect(find.text('Nora'), findsNothing);
+    expect(badge().count, 1);
     await tester.tap(find.text('Unirme'));
     await tester.pumpAndSettle();
 
@@ -482,6 +546,22 @@ class _RoomSession extends ChangeNotifier implements RoomSession {
   final bool isHost = false;
 
   @override
+  final bool canInviteFriends = true;
+
+  final visibilityChanges = <bool>[];
+  bool _isPublic = false;
+
+  @override
+  bool get isPublic => _isPublic;
+
+  @override
+  Future<void> setVisibility(bool isPublic) async {
+    visibilityChanges.add(isPublic);
+    _isPublic = isPublic;
+    notifyListeners();
+  }
+
+  @override
   final bool connected = true;
 
   @override
@@ -518,9 +598,6 @@ class _HostingRoomSession extends _RoomSession {
 
   @override
   final String participantId = 'host';
-
-  @override
-  final bool canInviteFriends = true;
 
   @override
   List<RoomParticipant> get participants => const [

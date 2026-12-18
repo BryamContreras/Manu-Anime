@@ -8,22 +8,29 @@ import 'account_avatar.dart';
 import 'account_avatar_image.dart';
 import 'account_session.dart';
 import 'friends_client.dart';
+import 'request_count_badge.dart';
 import 'social_tabs.dart';
 
 export 'account_avatar.dart' show AccountAvatar;
 
 class AccountScreen extends StatefulWidget {
-  const AccountScreen({super.key, this.session, this.friendsClient});
+  const AccountScreen({
+    super.key,
+    this.session,
+    this.friendsClient,
+    this.onJoinFriend,
+  });
 
   final AccountSession? session;
   final FriendsClient? friendsClient;
+  final Future<void> Function(Friend friend)? onJoinFriend;
 
   @override
   State<AccountScreen> createState() => _AccountScreenState();
 }
 
 class _AccountScreenState extends State<AccountScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const _imageFiles = XTypeGroup(
     label: 'Imágenes',
     extensions: ['png', 'jpg', 'jpeg', 'webp'],
@@ -40,6 +47,9 @@ class _AccountScreenState extends State<AccountScreen>
   FriendsClient get _friends =>
       widget.friendsClient ?? (_ownedFriends ??= FriendsClient(_session));
   late final TabController _tabs = TabController(length: 3, vsync: this);
+  final _incomingRequests = ValueNotifier<int>(0);
+  Future<FriendRequests>? _requestsInFlight;
+  String? _requestsAccountId;
   bool _startedSignIn = false;
   bool _choosingPhoto = false;
   String? _photoError;
@@ -47,27 +57,91 @@ class _AccountScreenState extends State<AccountScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _session.addListener(_syncRequestBadge);
+    _syncRequestBadge();
     unawaited(_session.restore());
   }
 
   @override
   void didUpdateWidget(covariant AccountScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.session != oldWidget.session) {
+    final sessionChanged = widget.session != oldWidget.session;
+    if (sessionChanged) {
+      (oldWidget.session ?? AccountSession.instance).removeListener(
+        _syncRequestBadge,
+      );
+      _session.addListener(_syncRequestBadge);
+    }
+    if (sessionChanged || widget.friendsClient != oldWidget.friendsClient) {
       _ownedFriends?.close();
       _ownedFriends = null;
-      unawaited(_session.restore());
+      _requestsAccountId = null;
+      _requestsInFlight = null;
+      _incomingRequests.value = 0;
+      _syncRequestBadge();
     }
+    if (sessionChanged) unawaited(_session.restore());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _requestsAccountId != null) {
+      unawaited(_refreshRequestBadge());
+    }
+  }
+
+  void _syncRequestBadge() {
+    final accountId = _session.status == AccountStatus.signedIn
+        ? _session.profile?.id
+        : null;
+    if (_requestsAccountId == accountId) return;
+    _requestsAccountId = accountId;
+    _requestsInFlight = null;
+    _incomingRequests.value = 0;
+    if (accountId != null) unawaited(_refreshRequestBadge());
+  }
+
+  Future<void> _refreshRequestBadge() async {
+    try {
+      await _loadFriendRequests();
+    } on Exception {
+      // The requests tab displays errors when opened or refreshed.
+    }
+  }
+
+  Future<FriendRequests> _loadFriendRequests() {
+    if (_requestsInFlight case final pending?) return pending;
+    final client = _friends;
+    final accountId = _requestsAccountId;
+    late final Future<FriendRequests> pending;
+    pending = client
+        .requests()
+        .then((requests) {
+          if (mounted &&
+              accountId == _requestsAccountId &&
+              identical(_requestsInFlight, pending)) {
+            _incomingRequests.value = requests.incoming.length;
+          }
+          return requests;
+        })
+        .whenComplete(() {
+          if (identical(_requestsInFlight, pending)) _requestsInFlight = null;
+        });
+    return _requestsInFlight = pending;
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _session.removeListener(_syncRequestBadge);
     if (_startedSignIn && _session.status == AccountStatus.signingIn) {
       // AccountSession can also be heard by widgets outside this route.
       final session = _session;
       scheduleMicrotask(session.cancelSignIn);
     }
     _tabs.dispose();
+    _incomingRequests.dispose();
     _ownedFriends?.close();
     super.dispose();
   }
@@ -134,10 +208,24 @@ class _AccountScreenState extends State<AccountScreen>
         controller: _tabs,
         isScrollable: true,
         tabAlignment: TabAlignment.center,
-        tabs: const [
-          Tab(text: 'Perfil'),
-          Tab(text: 'Amigos'),
-          Tab(text: 'Solicitudes'),
+        tabs: [
+          const Tab(text: 'Perfil'),
+          const Tab(text: 'Amigos'),
+          Tab(
+            child: ValueListenableBuilder<int>(
+              valueListenable: _incomingRequests,
+              builder: (context, count, _) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Solicitudes'),
+                  if (count > 0) ...[
+                    const SizedBox(width: 6),
+                    RequestCountBadge(count: count),
+                  ],
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     ),
@@ -157,6 +245,7 @@ class _AccountScreenState extends State<AccountScreen>
                 key: ValueKey(('friends', profile.id, _friends)),
                 client: _friends,
                 active: _tabs.index == 1,
+                onJoinRoom: widget.onJoinFriend,
               )
             else
               SocialAccessRequired(
@@ -168,6 +257,7 @@ class _AccountScreenState extends State<AccountScreen>
                 key: ValueKey(('requests', profile.id, _friends)),
                 client: _friends,
                 active: _tabs.index == 2,
+                fetch: _loadFriendRequests,
               )
             else
               SocialAccessRequired(

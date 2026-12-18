@@ -7,7 +7,7 @@ import 'package:http/http.dart' as http;
 import '../rooms/room_client.dart';
 import 'account_session.dart';
 
-typedef _Report = ({String token, String status});
+typedef _Report = ({String token, String status, String? roomCode});
 
 /// Renews a device's presence while the app is visible or connected to a room.
 class AccountPresence with WidgetsBindingObserver {
@@ -69,16 +69,19 @@ class AccountPresence with WidgetsBindingObserver {
   void _update() {
     if (!_started || _disposed) return;
     final token = _account.tokenForRoomEndpoint(AccountSession.officialOrigin);
-    final inRoom = !_detached && _rooms.any((room) => room.connected);
+    final roomCode = _detached
+        ? null
+        : _rooms.map((room) => room.presenceCode).nonNulls.lastOrNull;
     final report = token == null
         ? null
         : (
             token: token,
-            status: inRoom
+            status: roomCode != null
                 ? 'in_room'
                 : _visible
                 ? 'online'
                 : 'offline',
+            roomCode: roomCode,
           );
     if (report == _report) return;
     _report = report;
@@ -102,7 +105,10 @@ class AccountPresence with WidgetsBindingObserver {
             ..followRedirects = false
             ..headers['Authorization'] = 'Bearer ${report.token}'
             ..headers['Content-Type'] = 'application/json'
-            ..body = jsonEncode({'status': report.status});
+            ..body = jsonEncode({
+              'status': report.status,
+              'roomCode': ?report.roomCode,
+            });
       final status = await _client
           .send(request)
           .then((response) async {

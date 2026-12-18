@@ -26,6 +26,7 @@ import 'features/player/episode_download_manager.dart';
 import 'features/player/episode_video_source.dart';
 import 'features/player/offline_media_store.dart';
 import 'features/player/playback_store.dart';
+import 'features/player/player_picture_in_picture.dart';
 import 'features/player/player_screen.dart';
 import 'features/player/player_room_options.dart';
 import 'features/player/saved_anime_identity.dart';
@@ -71,7 +72,7 @@ class ManuAnimeApp extends StatelessWidget {
           : ThemeMode.light,
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
         value: _systemOverlayStyle(Theme.of(context).brightness),
-        child: child!,
+        child: PlayerPictureInPicture.wrap(child!),
       ),
       home: home,
     ),
@@ -414,6 +415,7 @@ class _AppShellState extends State<_AppShell> {
                 episode: episode.number,
                 movie: record.episodeLabel == 'Película',
                 endpoint: RoomServiceSettings.accountEndpoint,
+                openAccount: _openAccount,
                 loadSources: (number) => _episodeSources.find(anime, number),
                 hasEpisode: (number) =>
                     widget.repository.hasPublishedEpisode(anime.id, number),
@@ -446,6 +448,7 @@ class _AppShellState extends State<_AppShell> {
     episode: episode,
     movie: anime.format == AnimeFormat.movie,
     endpoint: RoomServiceSettings.accountEndpoint,
+    openAccount: _openAccount,
     loadSources: (number) => _episodeSources.find(anime, number),
     hasEpisode: (number) =>
         widget.repository.hasPublishedEpisode(anime.id, number),
@@ -455,7 +458,6 @@ class _AppShellState extends State<_AppShell> {
   Future<void> _joinRoom() async {
     if (_joiningRoom) return;
     _joiningRoom = true;
-    RoomSession? unclaimed;
     try {
       final account = AccountSession.instance;
       await account.restore();
@@ -506,30 +508,90 @@ class _AppShellState extends State<_AppShell> {
             name: name,
             sessionToken: token,
           );
-          try {
-            anime = await widget.repository
-                .detail(joined.state.media.animeId)
-                .timeout(const Duration(seconds: 15));
-            return joined;
-          } catch (_) {
-            await joined.leave();
-            joined.dispose();
-            throw const RoomException('No se pudo cargar la serie de la sala.');
-          }
+          anime = await _loadRoomSeries(joined);
+          return joined;
         },
       ).whenComplete(invitations.close);
-      unclaimed = room;
       final series = anime;
-      if (room == null || series == null || !mounted) return;
-      if (room.status == RoomConnectionStatus.ended) {
-        _returnHomeAfterRoom();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(room.errorMessage ?? 'La sala se cerró.')),
-        );
+      if (room == null) return;
+      if (series == null) {
+        await _releaseRoom(room);
         return;
       }
-      final number = room.state.media.episode;
-      final screen = PlayerScreen(
+      await _openJoinedRoom(room, series);
+    } finally {
+      _joiningRoom = false;
+    }
+  }
+
+  Future<void> _joinFriendRoom(Friend friend, BuildContext origin) async {
+    if (_joiningRoom || !origin.mounted) return;
+    _joiningRoom = true;
+    try {
+      final account = AccountSession.instance;
+      final endpoint = await RoomServiceSettings.accountEndpoint(origin);
+      if (!origin.mounted || endpoint == null) return;
+      final name = account.profile?.name;
+      final token = account.tokenForRoomEndpoint(endpoint);
+      if (name == null || token == null) {
+        throw const RoomException('Inicia sesión para unirte a la sala.');
+      }
+      final room = await RoomSession.joinFriend(
+        endpoint: endpoint,
+        friendId: friend.profile.id,
+        name: name,
+        sessionToken: token,
+      );
+      final series = await _loadRoomSeries(room);
+      if (!mounted ||
+          !origin.mounted ||
+          ModalRoute.of(origin)?.isCurrent != true) {
+        await _releaseRoom(room);
+        return;
+      }
+      _returnHomeAfterRoom();
+      await _openJoinedRoom(room, series);
+    } on RoomException catch (error) {
+      if (origin.mounted) {
+        ScaffoldMessenger.of(origin)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      _joiningRoom = false;
+    }
+  }
+
+  Future<Anime> _loadRoomSeries(RoomSession room) async {
+    try {
+      return await widget.repository
+          .detail(room.state.media.animeId)
+          .timeout(const Duration(seconds: 15));
+    } catch (_) {
+      await _releaseRoom(room);
+      throw const RoomException('No se pudo cargar la serie de la sala.');
+    }
+  }
+
+  Future<void> _releaseRoom(RoomSession room) async {
+    try {
+      await room.leave();
+    } finally {
+      room.dispose();
+    }
+  }
+
+  Future<void> _openJoinedRoom(RoomSession room, Anime series) async {
+    if (!mounted) return _releaseRoom(room);
+    if (room.status == RoomConnectionStatus.ended) {
+      _returnHomeAfterRoom();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(room.errorMessage ?? 'La sala se cerró.')),
+      );
+      return _releaseRoom(room);
+    }
+    final number = room.state.media.episode;
+    await _openPlayer(
+      PlayerScreen(
         title: series.title,
         onRoomEnded: _returnHomeAfterRoom,
         episodeLabel: series.format == AnimeFormat.movie
@@ -542,16 +604,8 @@ class _AppShellState extends State<_AppShell> {
         onRoomDownload: (episode, source) => unawaited(
           _downloadEpisode(series, episode, preferredSource: source),
         ),
-      );
-      unclaimed = null;
-      await _openPlayer(screen);
-    } finally {
-      _joiningRoom = false;
-      if (unclaimed != null) {
-        await unclaimed.leave();
-        unclaimed.dispose();
-      }
-    }
+      ),
+    );
   }
 
   Future<void> _downloadEpisode(
@@ -863,9 +917,13 @@ class _AppShellState extends State<_AppShell> {
     );
   }
 
-  Future<void> _openAccount() =>
-      Navigator.of(context)
-          .push<void>(MaterialPageRoute(builder: (_) => const AccountScreen()));
+  Future<void> _openAccount() => Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (context) => AccountScreen(
+        onJoinFriend: (friend) => _joinFriendRoom(friend, context),
+      ),
+    ),
+  );
 
   Widget _topBar(
     BuildContext context, {

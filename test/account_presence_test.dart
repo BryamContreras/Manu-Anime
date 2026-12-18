@@ -13,6 +13,9 @@ class _Room extends ChangeNotifier implements RoomSession {
   @override
   bool connected = true;
 
+  @override
+  String? get presenceCode => connected ? 'ABCDEFGH' : null;
+
   void updateLink(bool value) {
     connected = value;
     notifyListeners();
@@ -93,6 +96,11 @@ void main() {
       await tester.pump(const Duration(minutes: 3));
       expect(sent, hasLength(5));
       for (final request in requests) {
+        final data = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(
+          data['roomCode'],
+          data['status'] == 'in_room' ? 'ABCDEFGH' : null,
+        );
         expect(
           request.url,
           AccountSession.officialOrigin.resolve('/v1/social/presence'),

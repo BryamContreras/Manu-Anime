@@ -112,6 +112,7 @@ void main() {
       );
       addTearDown(session.dispose);
       expect(session.isHost, isFalse);
+      expect(session.isPublic, isFalse);
       expect(session.code, 'ABCD23EF');
       expect(session.hostConnected, isTrue);
       expect(session.messages.single.text, 'Bienvenido');
@@ -120,6 +121,16 @@ void main() {
       expect(session.participants, isEmpty);
 
       final first = sockets.single;
+      await expectLater(
+        session.setVisibility(true),
+        throwsA(isA<RoomException>()),
+      );
+      _write(first, {'type': 'visibility', 'isPublic': true});
+      await _until(session, () => session.isPublic);
+      expect(
+        commands.where((message) => message['type'] == 'visibility'),
+        isEmpty,
+      );
       _write(first, {
         'type': 'state',
         'state': _state(revision: 3, playing: true),
@@ -182,6 +193,7 @@ void main() {
       expect(session.status, RoomConnectionStatus.reconnecting);
       await resumed.future;
       await _until(session, () => session.connected);
+      expect(session.isPublic, isFalse);
       expect(session.state.revision, 4);
       expect(session.messages.map((message) => message.kind), [
         RoomChatKind.chat,

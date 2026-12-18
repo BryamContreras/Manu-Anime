@@ -47,6 +47,7 @@ async function socialService(t) {
   const mateo = await account('Máteo Peña', 'premium');
   const stranger = await account('Lara');
   await applyAccountMigration(db, '0003_social.sql');
+  await applyAccountMigration(db, '0005_room_presence.sql');
 
   const fetch = (path, account, method = 'GET', value) => {
     const headers = {};
@@ -134,7 +135,11 @@ test('room and online status are private, expire, and are independent across ses
   const secondDevice = { ...mateo, token: await session(mateo.id) };
   await jsonOk(await fetch(requestPath, ana, 'POST', { accountId: mateo.id }));
   await jsonOk(await fetch(`${requestPath}/${ana.id}`, mateo, 'PATCH', { action: 'accept' }));
-  await jsonOk(await fetch(presencePath, mateo, 'POST', { status: 'in_room' }));
+  await jsonOk(await fetch(presencePath, mateo, 'POST', { status: 'in_room', roomCode: 'M2P4GK9R' }));
+  await jsonOk(await fetch(presencePath, mateo, 'POST', { status: 'in_room', roomCode: 'P2M4GK9R' }));
+  const reported = await db.prepare('SELECT room_code FROM account_presence WHERE token_hash = ?')
+    .bind(tokenHash(mateo.token)).first();
+  assert.equal(reported.room_code, 'P2M4GK9R');
   await jsonOk(await fetch(presencePath, secondDevice, 'POST', { status: 'online' }));
   assert.deepEqual(await jsonOk(await fetch(friendPath, stranger)), { friends: [] });
   const search = await jsonOk(await fetch('/v1/social/search?q=mateo', stranger));
@@ -142,6 +147,9 @@ test('room and online status are private, expire, and are independent across ses
 
   const status = async () => (await jsonOk(await fetch(friendPath, ana))).friends[0].presence;
   assert.equal(await status(), 'in_room');
+  assert.deepEqual(await jsonOk(await fetch(friendPath, ana)), {
+    friends: [{ ...publicProfile(mateo), presence: 'in_room' }],
+  });
   await jsonOk(await fetch(presencePath, mateo, 'POST', { status: 'offline' }));
   assert.equal(await status(), 'online');
   await jsonOk(await fetch(presencePath, mateo, 'POST', { status: 'in_room' }));

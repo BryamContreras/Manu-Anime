@@ -47,28 +47,130 @@ class SocialAccessRequired extends StatelessWidget {
   );
 }
 
-class FriendsTab extends StatelessWidget {
-  const FriendsTab({required this.client, required this.active, super.key});
+class FriendsTab extends StatefulWidget {
+  const FriendsTab({
+    required this.client,
+    required this.active,
+    this.onJoinRoom,
+    super.key,
+  });
 
   final FriendsClient client;
   final bool active;
+  final Future<void> Function(Friend friend)? onJoinRoom;
+
+  @override
+  State<FriendsTab> createState() => _FriendsTabState();
+}
+
+class _FriendsTabState extends State<FriendsTab> {
+  String? _joiningFriend;
+
+  Future<void> _openFriendMenu(
+    BuildContext context,
+    Friend friend,
+    Offset globalPosition,
+    Future<void> Function() reload,
+  ) async {
+    final overlay = Navigator.of(context).overlay;
+    final box = overlay?.context.findRenderObject();
+    if (box is! RenderBox) return;
+    final position = box.globalToLocal(globalPosition);
+    final action = await showGlassMenu<_FriendAction>(
+      context: context,
+      position: RelativeRect.fromSize(position & Size.zero, box.size),
+      items: [
+        if (widget.onJoinRoom != null)
+          PopupMenuItem(
+            value: _FriendAction.joinRoom,
+            enabled: _joiningFriend == null,
+            child: const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.meeting_room_outlined),
+              title: Text('Unirse a la sala'),
+            ),
+          ),
+        const PopupMenuItem(
+          value: _FriendAction.remove,
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.person_remove_outlined),
+            title: Text('Eliminar amigo'),
+          ),
+        ),
+      ],
+    );
+    if (!context.mounted) return;
+    switch (action) {
+      case _FriendAction.joinRoom:
+        final join = widget.onJoinRoom;
+        if (join == null || _joiningFriend != null) return;
+        setState(() => _joiningFriend = friend.profile.id);
+        try {
+          await join(friend);
+        } finally {
+          if (mounted) setState(() => _joiningFriend = null);
+        }
+      case _FriendAction.remove:
+        await _removeFriend(context, friend.profile, reload);
+      case null:
+        break;
+    }
+  }
+
+  Future<void> _removeFriend(
+    BuildContext context,
+    AccountProfile profile,
+    Future<void> Function() reload,
+  ) async {
+    final confirmed = await showGlassDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Eliminar amigo'),
+        content: Text('¿Quieres quitar a ${profile.name} de tus amigos?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted || confirmed != true) return;
+    try {
+      await widget.client.removeFriend(profile.id);
+      if (context.mounted) await reload();
+    } on Exception catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(_errorText(error, 'No se pudo eliminar al amigo.')),
+          ),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) => _SocialList<List<Friend>>(
-    active: active,
-    fetch: client.friends,
+    active: widget.active,
+    fetch: widget.client.friends,
     refreshInterval: const Duration(seconds: 55),
     loadError: 'No se pudieron cargar tus amigos.',
     refreshLabel: 'Actualizar amigos',
     header: FilledButton.tonalIcon(
       onPressed: () => showGlassDialog<void>(
         context: context,
-        builder: (_) => _FindFriendDialog(client: client),
+        builder: (_) => _FindFriendDialog(client: widget.client),
       ),
       icon: const Icon(Icons.person_add_alt_1_rounded),
       label: const Text('Agregar amigos'),
     ),
-    items: (context, friends, _) {
+    items: (context, friends, reload) {
       if (friends.isEmpty) {
         return const [
           _SocialEmpty(
@@ -79,12 +181,29 @@ class FriendsTab extends StatelessWidget {
       }
       return [
         for (final friend in friends) ...[
-          Card(
-            margin: EdgeInsets.zero,
-            child: ListTile(
-              leading: AccountAvatar(profile: friend.profile),
-              title: _AccountName(profile: friend.profile),
-              subtitle: _Presence(presence: friend.presence),
+          GestureDetector(
+            onSecondaryTapUp: (details) => unawaited(
+              _openFriendMenu(context, friend, details.globalPosition, reload),
+            ),
+            onLongPressStart: (details) => unawaited(
+              _openFriendMenu(context, friend, details.globalPosition, reload),
+            ),
+            child: Card(
+              margin: EdgeInsets.zero,
+              child: ListTile(
+                leading: AccountAvatar(profile: friend.profile),
+                title: _AccountName(profile: friend.profile),
+                subtitle: _Presence(presence: friend.presence),
+                trailing: _joiningFriend == friend.profile.id
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          semanticsLabel: 'Conectando con la sala',
+                        ),
+                      )
+                    : null,
+              ),
             ),
           ),
           const SizedBox(height: 8),
@@ -94,15 +213,19 @@ class FriendsTab extends StatelessWidget {
   );
 }
 
+enum _FriendAction { joinRoom, remove }
+
 class FriendRequestsTab extends StatefulWidget {
   const FriendRequestsTab({
     required this.client,
     required this.active,
+    required this.fetch,
     super.key,
   });
 
   final FriendsClient client;
   final bool active;
+  final Future<FriendRequests> Function() fetch;
 
   @override
   State<FriendRequestsTab> createState() => _FriendRequestsTabState();
@@ -115,7 +238,7 @@ class _FriendRequestsTabState extends State<FriendRequestsTab> {
 
   Future<FriendRequests> _fetch() async {
     final version = _changeVersion;
-    final data = await widget.client.requests();
+    final data = await widget.fetch();
     if (mounted && version == _changeVersion) _handled.clear();
     return data;
   }
@@ -160,6 +283,7 @@ class _FriendRequestsTabState extends State<FriendRequestsTab> {
   Widget build(BuildContext context) => _SocialList<FriendRequests>(
     active: widget.active,
     fetch: _fetch,
+    refreshInterval: const Duration(seconds: 55),
     loadError: 'No se pudieron cargar las solicitudes.',
     refreshLabel: 'Actualizar solicitudes',
     items: (context, requests, reload) {

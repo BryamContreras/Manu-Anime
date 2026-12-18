@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -7,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:manu_anime/features/account/account_screen.dart';
 import 'package:manu_anime/features/account/account_session.dart';
 import 'package:manu_anime/features/account/friends_client.dart';
+import 'package:manu_anime/features/account/request_count_badge.dart';
 
 const _me = {'id': 'me', 'name': 'Luna'};
 const _ana = {'id': 'ana', 'name': 'Ana'};
@@ -66,6 +68,7 @@ void main() {
       {'id': 'kai', 'name': 'Kai', 'presence': 'offline'},
     ];
     final changes = <String>[];
+    final joinedFriends = <String>[];
     var friendLoads = 0;
     var searches = 0;
     final transport = MockClient((request) async {
@@ -76,6 +79,9 @@ void main() {
         case ('GET', '/v1/social/friends'):
           friendLoads++;
           return _json({'friends': friends});
+        case ('DELETE', '/v1/social/friends/ana'):
+          friends.removeWhere((profile) => profile['id'] == 'ana');
+          return http.Response('', 204);
         case ('GET', '/v1/social/search'):
           expect(request.url.queryParameters['q'], 'No');
           searches++;
@@ -116,11 +122,14 @@ void main() {
         home: AccountScreen(
           session: session,
           friendsClient: FriendsClient(session, client: transport),
+          onJoinFriend: (friend) async => joinedFriends.add(friend.profile.id),
         ),
       ),
     );
     await tester.pumpAndSettle();
     expect(friendLoads, 0);
+    final badge = find.byType(RequestCountBadge);
+    expect(tester.widget<RequestCountBadge>(badge).count, 2);
 
     await tester.tap(find.text('Amigos'));
     await tester.pumpAndSettle();
@@ -128,6 +137,16 @@ void main() {
     expect(find.text('Online'), findsOneWidget);
     expect(find.text('En sala'), findsOneWidget);
     expect(find.text('Desconectado'), findsOneWidget);
+    await tester.tap(
+      find.text('Lía'),
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Eliminar amigo'), findsOneWidget);
+    await tester.tap(find.text('Unirse a la sala'));
+    await tester.pumpAndSettle();
+    expect(joinedFriends, ['lia']);
     await tester.pump(const Duration(seconds: 55));
     await tester.pumpAndSettle();
     expect(friendLoads, 2);
@@ -160,8 +179,10 @@ void main() {
       find.descendant(of: leoCard, matching: find.text('Aceptar')),
     );
     await tester.pumpAndSettle();
+    expect(tester.widget<RequestCountBadge>(badge).count, 1);
     await tester.tap(find.text('Rechazar'));
     await tester.pumpAndSettle();
+    expect(badge, findsNothing);
     await tester.tap(find.text('Cancelar solicitud'));
     await tester.pumpAndSettle();
     expect(find.text('No tienes solicitudes pendientes.'), findsOneWidget);
@@ -174,6 +195,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Leo'), findsOneWidget);
     expect(friendLoads, 3);
+    await tester.longPress(find.text('Ana'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eliminar amigo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eliminar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ana'), findsNothing);
+    expect(friendLoads, 4);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

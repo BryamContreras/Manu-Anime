@@ -9,6 +9,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../appearance/glass_popups.dart';
 import '../media_colors.dart';
 import '../rooms/room_client.dart';
+import 'player_picture_in_picture.dart';
 import 'room_message_marquee.dart';
 
 class FullscreenVideo extends StatefulWidget {
@@ -304,6 +305,8 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
       controller: widget.controller,
       controls: NoVideoControls,
       fit: BoxFit.contain,
+      pauseUponEnteringBackgroundMode:
+          !PlayerPictureInPicture.usesAndroidLifecycle,
     );
     if (widget.onBrightnessChanged != null) return video;
     final gain = .2 + _brightness * 1.6;

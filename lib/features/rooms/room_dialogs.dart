@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../account/account_session.dart';
 import '../account/friends_client.dart';
+import '../account/request_count_badge.dart';
 import '../appearance/glass_popups.dart';
 import 'room_chat_text.dart';
 import 'room_client.dart';
@@ -150,6 +151,12 @@ class _AccessDialogState extends State<_AccessDialog> {
   bool get _busy => _connecting || _dismissing != null;
 
   @override
+  void initState() {
+    super.initState();
+    _invitations = widget.invitations?.roomInvitations();
+  }
+
+  @override
   void dispose() {
     _name.dispose();
     _code.dispose();
@@ -162,9 +169,6 @@ class _AccessDialogState extends State<_AccessDialog> {
     setState(() {
       _section = section;
       _error = null;
-      if (section == _JoinSection.requests) {
-        _invitations = widget.invitations?.roomInvitations();
-      }
     });
   }
 
@@ -240,95 +244,101 @@ class _AccessDialogState extends State<_AccessDialog> {
     }
   }
 
-  Widget _requestsPanel() {
+  Widget _requestsPanel(
+    AsyncSnapshot<List<RoomInvitation>> snapshot,
+    List<RoomInvitation> incoming,
+  ) {
     final client = widget.invitations;
     final name = widget.authenticatedName;
     if (client == null || name == null) {
       return const Text('No se pudieron cargar las invitaciones.');
     }
-    return FutureBuilder<List<RoomInvitation>>(
-      future: _invitations,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const LinearProgressIndicator(
-            semanticsLabel: 'Cargando invitaciones',
-          );
-        }
-        if (snapshot.hasError) {
-          final error = snapshot.error;
-          return _RoomFeedback(
-            error is FriendsException
-                ? error.message
-                : 'No se pudieron cargar las invitaciones.',
-          );
-        }
-        final incoming = [
-          for (final invite in snapshot.data ?? const <RoomInvitation>[])
-            if (!_dismissed.contains(invite.id)) invite,
-        ];
-        if (incoming.isEmpty) {
-          return const Text('No tienes invitaciones de sala pendientes.');
-        }
-        final maxHeight = (MediaQuery.sizeOf(context).height * .44).clamp(
-          120.0,
-          340.0,
-        );
-        return SizedBox(
-          height: (incoming.length * 116.0).clamp(100.0, maxHeight),
-          child: ListView.separated(
-            primary: false,
-            padding: EdgeInsets.zero,
-            itemCount: incoming.length,
-            separatorBuilder: (_, _) => const Divider(height: 16),
-            itemBuilder: (context, index) {
-              final invite = incoming[index];
-              return Column(
-                key: ValueKey(invite.id),
+    if (snapshot.connectionState != ConnectionState.done) {
+      return const LinearProgressIndicator(
+        semanticsLabel: 'Cargando invitaciones',
+      );
+    }
+    if (snapshot.hasError) {
+      final error = snapshot.error;
+      return _RoomFeedback(
+        error is FriendsException
+            ? error.message
+            : 'No se pudieron cargar las invitaciones.',
+      );
+    }
+    if (incoming.isEmpty) {
+      return const Text('No tienes invitaciones de sala pendientes.');
+    }
+    final maxHeight = (MediaQuery.sizeOf(context).height * .44).clamp(
+      120.0,
+      340.0,
+    );
+    return SizedBox(
+      height: (incoming.length * 116.0).clamp(100.0, maxHeight),
+      child: ListView.separated(
+        primary: false,
+        padding: EdgeInsets.zero,
+        itemCount: incoming.length,
+        separatorBuilder: (_, _) => const Divider(height: 16),
+        itemBuilder: (context, index) {
+          final invite = incoming[index];
+          return Column(
+            key: ValueKey(invite.id),
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                leading: _RoomAvatar(
+                  name: invite.inviter.name,
+                  avatarUrl: invite.inviter.avatarUrl,
+                  size: 36,
+                ),
+                title: Text(invite.inviter.name),
+              ),
+              OverflowBar(
+                alignment: MainAxisAlignment.end,
                 children: [
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    leading: _RoomAvatar(
-                      name: invite.inviter.name,
-                      avatarUrl: invite.inviter.avatarUrl,
-                      size: 36,
-                    ),
-                    title: Text(invite.inviter.name),
+                  TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => unawaited(_dismiss(invite.id)),
+                    child: const Text('Rechazar'),
                   ),
-                  OverflowBar(
-                    alignment: MainAxisAlignment.end,
-                    children: [
-                      TextButton(
-                        onPressed: _busy
-                            ? null
-                            : () => unawaited(_dismiss(invite.id)),
-                        child: const Text('Rechazar'),
-                      ),
-                      FilledButton.tonal(
-                        onPressed: _busy
-                            ? null
-                            : () => unawaited(
-                                _connect(
-                                  name,
-                                  invite.roomCode,
-                                  invitationId: invite.id,
-                                ),
-                              ),
-                        child: const Text('Unirme'),
-                      ),
-                    ],
+                  FilledButton.tonal(
+                    onPressed: _busy
+                        ? null
+                        : () => unawaited(
+                            _connect(
+                              name,
+                              invite.roomCode,
+                              invitationId: invite.id,
+                            ),
+                          ),
+                    child: const Text('Unirme'),
                   ),
                 ],
-              );
-            },
-          ),
-        );
-      },
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FutureBuilder<List<RoomInvitation>>(
+    future: _invitations,
+    builder: (context, snapshot) => _buildDialog(context, snapshot),
+  );
+
+  Widget _buildDialog(
+    BuildContext context,
+    AsyncSnapshot<List<RoomInvitation>> invitations,
+  ) {
+    final incoming = [
+      for (final invite in invitations.data ?? const <RoomInvitation>[])
+        if (!_dismissed.contains(invite.id)) invite,
+    ];
     final title = widget.joining ? 'Unirse a una sala' : 'Crear sala privada';
     final showingCode = _section == _JoinSection.code;
     return AlertDialog(
@@ -345,14 +355,23 @@ class _AccessDialogState extends State<_AccessDialog> {
               if (widget.joining) ...[
                 SegmentedButton<_JoinSection>(
                   showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(
+                  segments: [
+                    const ButtonSegment(
                       value: _JoinSection.code,
                       label: Text('Código'),
                     ),
                     ButtonSegment(
                       value: _JoinSection.requests,
-                      label: Text('Solicitudes'),
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Flexible(child: Text('Solicitudes')),
+                          if (incoming.isNotEmpty) ...[
+                            const SizedBox(width: 6),
+                            RequestCountBadge(count: incoming.length),
+                          ],
+                        ],
+                      ),
                     ),
                   ],
                   selected: {_section},
@@ -362,7 +381,7 @@ class _AccessDialogState extends State<_AccessDialog> {
                 ),
                 const SizedBox(height: 18),
               ],
-              if (!showingCode) _requestsPanel(),
+              if (!showingCode) _requestsPanel(invitations, incoming),
               if (widget.joining && showingCode) ...[
                 TextFormField(
                   controller: _code,
@@ -670,7 +689,7 @@ class _RoomPanel extends StatefulWidget {
   State<_RoomPanel> createState() => _RoomPanelState();
 }
 
-enum _RoomAction { copy, changeEpisode, leave }
+enum _RoomAction { copy, toggleVisibility, invite, changeEpisode, leave }
 
 enum _ParticipantAction {
   promote('Hacer anfitrión', Icons.stars_rounded),
@@ -688,12 +707,15 @@ class _RoomPanelState extends State<_RoomPanel> {
   final _composerFocus = FocusNode();
   String? _feedback;
   RoomChatQuote? _replyTo;
+  bool _changingVisibility = false;
 
   @override
   void didUpdateWidget(covariant _RoomPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session != widget.session) {
       _replyTo = null;
+      _feedback = null;
+      _changingVisibility = false;
       _composer.clear();
     }
   }
@@ -715,6 +737,30 @@ class _RoomPanelState extends State<_RoomPanel> {
       if (mounted) setState(() => _feedback = 'Código copiado');
     } catch (_) {
       if (mounted) setState(() => _feedback = 'No se pudo copiar el código.');
+    }
+  }
+
+  Future<void> _toggleVisibility() async {
+    final session = widget.session;
+    if (_changingVisibility || !session.connected || !session.isHost) return;
+    setState(() {
+      _changingVisibility = true;
+      _feedback = null;
+    });
+    try {
+      await session.setVisibility(!session.isPublic);
+    } on RoomException catch (error) {
+      if (mounted && widget.session == session) {
+        setState(() => _feedback = error.message);
+      }
+    } on Exception {
+      if (mounted && widget.session == session) {
+        setState(() => _feedback = 'No se pudo cambiar el estado de la sala.');
+      }
+    } finally {
+      if (mounted && widget.session == session) {
+        setState(() => _changingVisibility = false);
+      }
     }
   }
 
@@ -1126,8 +1172,8 @@ class _RoomPanelState extends State<_RoomPanel> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  compact && session.isHost && !ended
-                                      ? 'Sala ${session.code}'
+                                  session.isPublic
+                                      ? 'Sala pública'
                                       : 'Sala privada',
                                   style: theme.textTheme.titleMedium?.copyWith(
                                     fontWeight: FontWeight.w800,
@@ -1137,34 +1183,33 @@ class _RoomPanelState extends State<_RoomPanel> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 if (!short)
-                                  Text(
-                                    'Chat y reproducción sincronizados',
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                      letterSpacing: .2,
+                                  Semantics(
+                                    liveRegion:
+                                        !session.connected ||
+                                        !session.hostConnected,
+                                    child: Text(
+                                      _roomHeaderStatus(session),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: colors.onSurfaceVariant,
+                                          ),
                                     ),
                                   ),
                               ],
                             ),
                           ),
-                          if (compact && session.participants.isNotEmpty)
+                          if (!ended && session.participants.isNotEmpty)
                             _ParticipantStack(
                               participants: session.participants,
                               onPressed: _showParticipants,
                             ),
-                          if (compact) _actions(session, ended: ended),
+                          _actions(session, ended: ended),
                           if (!widget.embedded) const CloseButton(),
                         ],
                       ),
                     ),
-                    if (!compact) _roomDetails(context, session, ended: ended),
-                    if (compact &&
-                        !short &&
-                        (!session.connected || !session.hostConnected))
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 16, 8),
-                        child: _statusText(context, session),
-                      ),
                     const Divider(height: 1),
                     Expanded(child: _messages(session)),
                     if (!ended) ...[
@@ -1181,146 +1226,79 @@ class _RoomPanelState extends State<_RoomPanel> {
     );
   }
 
-  Widget _roomDetails(
-    BuildContext context,
-    RoomSession session, {
-    required bool ended,
-  }) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (session.isHost && !ended) ...[
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'CÓDIGO DE SALA',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: Theme.of(context).colorScheme.primary,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.1,
-                      ),
-                    ),
-                    SelectableText(
-                      session.code,
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 3.2,
-                            height: 1.05,
-                          ),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton.filledTonal(
-                onPressed: () => unawaited(_copy()),
-                tooltip: 'Copiar código',
-                icon: const Icon(Icons.copy_rounded),
-              ),
-            ],
-          ),
-          const SizedBox(height: 5),
-        ],
-        Row(
-          children: [
-            Expanded(
-              flex: 3,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: _RoomInfoChip(
-                  icon: session.connected
-                      ? Icons.sync_alt_rounded
-                      : Icons.sync_rounded,
-                  label: _roomHeaderStatus(session),
-                ),
-              ),
-            ),
-            if (!ended && session.participants.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              Expanded(
-                flex: 2,
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: _ParticipantStack(
-                    participants: session.participants,
-                    onPressed: _showParticipants,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 2),
-        Wrap(
-          spacing: 6,
-          runSpacing: 4,
-          children: [
-            if (session.isHost && widget.onChangeEpisode != null && !ended)
-              TextButton.icon(
-                onPressed: session.connected ? _changeEpisode : null,
-                icon: const Icon(Icons.skip_next_rounded),
-                label: const Text('Cambiar episodio'),
-              ),
-            TextButton.icon(
-              onPressed: () => unawaited(_leave()),
-              style: TextButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.error,
-              ),
-              icon: Icon(
-                session.isHost && !ended
-                    ? Icons.meeting_room_outlined
-                    : Icons.logout_rounded,
-              ),
-              label: Text(session.isHost && !ended ? 'Cerrar sala' : 'Salir'),
-            ),
-          ],
-        ),
-      ],
-    ),
-  );
-
   Widget _actions(RoomSession session, {required bool ended}) {
+    final host = session.isHost && !ended;
     return GlassPopupMenuButton<_RoomAction>(
-      tooltip: 'Opciones de la sala',
+      tooltip: 'Ajustes de la sala',
+      icon: const Icon(Icons.settings_outlined),
       onSelected: (action) => switch (action) {
         _RoomAction.copy => unawaited(_copy()),
+        _RoomAction.toggleVisibility => unawaited(_toggleVisibility()),
+        _RoomAction.invite => unawaited(_showFriendPicker(context)),
         _RoomAction.changeEpisode => _changeEpisode(),
         _RoomAction.leave => unawaited(_leave()),
       },
       itemBuilder: (context) => [
-        if (session.isHost && !ended) ...[
-          const PopupMenuItem(
+        if (host) ...[
+          PopupMenuItem(
             value: _RoomAction.copy,
-            child: Text('Copiar código'),
-          ),
-          if (widget.onChangeEpisode != null)
-            PopupMenuItem(
-              value: _RoomAction.changeEpisode,
-              enabled: session.connected,
-              child: const Text('Cambiar episodio'),
+            height: 64,
+            child: _RoomSettingTile(
+              icon: Icons.key_rounded,
+              label: 'Código de la sala',
+              detail: session.code,
+              trailing: const Tooltip(
+                message: 'Copiar código',
+                child: Icon(Icons.copy_rounded, size: 19),
+              ),
             ),
+          ),
+          PopupMenuItem(
+            value: _RoomAction.toggleVisibility,
+            enabled: session.connected && !_changingVisibility,
+            height: 64,
+            child: _RoomSettingTile(
+              icon: session.isPublic
+                  ? Icons.public_rounded
+                  : Icons.lock_outline_rounded,
+              label: 'Estado de la sala',
+              detail: session.isPublic ? 'Pública' : 'Privada',
+              trailing: Icon(
+                session.isPublic
+                    ? Icons.toggle_on_rounded
+                    : Icons.toggle_off_outlined,
+                size: 25,
+              ),
+            ),
+          ),
         ],
-        PopupMenuItem(
+        if (!ended && session.canInviteFriends)
+          const PopupMenuItem(
+            value: _RoomAction.invite,
+            child: _RoomSettingTile(
+              icon: Icons.person_add_alt_1_rounded,
+              label: 'Invitar amigos',
+            ),
+          ),
+        if (host && widget.onChangeEpisode != null)
+          PopupMenuItem(
+            value: _RoomAction.changeEpisode,
+            enabled: session.connected,
+            child: const _RoomSettingTile(
+              icon: Icons.skip_next_rounded,
+              label: 'Cambiar episodio',
+            ),
+          ),
+        const PopupMenuItem(
           value: _RoomAction.leave,
-          child: Text(session.isHost && !ended ? 'Cerrar sala' : 'Salir'),
+          child: _RoomSettingTile(
+            icon: Icons.logout_rounded,
+            label: 'Salir de la sala',
+          ),
         ),
       ],
     );
   }
-
-  Widget _statusText(BuildContext context, RoomSession session) => Semantics(
-    liveRegion: true,
-    child: Text(
-      _roomStatus(session),
-      style: Theme.of(context).textTheme.bodyMedium
-          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-    ),
-  );
 
   Widget _messages(RoomSession session) {
     final messages = session.messages;
@@ -1498,19 +1476,10 @@ class _ChatQuote extends StatelessWidget {
   }
 }
 
-String _roomStatus(RoomSession session) {
-  if (session.status == RoomConnectionStatus.ended) {
-    return session.errorMessage ?? 'La sala terminó.';
-  }
-  if (!session.connected) return 'Reconectando con la sala…';
-  if (!session.hostConnected) return 'Esperando al anfitrión…';
-  final count = session.members;
-  final people = count == 1 ? '1 participante' : '$count participantes';
-  return session.isHost ? '$people · Eres el anfitrión' : people;
-}
-
 String _roomHeaderStatus(RoomSession session) {
-  if (session.status == RoomConnectionStatus.ended) return 'Sala terminada';
+  if (session.status == RoomConnectionStatus.ended) {
+    return session.errorMessage ?? 'Sala terminada';
+  }
   if (!session.connected) return 'Reconectando';
   if (!session.hostConnected) return 'Esperando al anfitrión';
   final count = session.members;
@@ -1594,34 +1563,38 @@ class _ParticipantStack extends StatelessWidget {
   }
 }
 
-class _RoomInfoChip extends StatelessWidget {
-  const _RoomInfoChip({required this.icon, required this.label});
+class _RoomSettingTile extends StatelessWidget {
+  const _RoomSettingTile({
+    required this.icon,
+    required this.label,
+    this.detail,
+    this.trailing,
+  });
 
   final IconData icon;
   final String label;
+  final String? detail;
+  final Widget? trailing;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: colors.primary),
-        const SizedBox(width: 5),
-        Flexible(
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: colors.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+  Widget build(BuildContext context) => Row(
+    children: [
+      Icon(icon, size: 19),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label),
+            if (detail case final value?)
+              Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
+          ],
         ),
-      ],
-    );
-  }
+      ),
+      if (trailing case final icon?) ...[const SizedBox(width: 12), icon],
+    ],
+  );
 }
 
 class _AccountCheck extends StatelessWidget {

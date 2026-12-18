@@ -26,13 +26,16 @@ const messages = {
   participant_not_found: 'Ese participante ya no está en la sala.',
   invalid_request: 'La sala recibió una solicitud no válida.',
   room_not_found: 'No se encontró una sala activa con ese código.',
+  friend_room_not_found: 'Tu amigo ya no está en una sala activa.',
+  room_private: 'Necesitas una invitación para entrar a esta sala privada.',
+  service_unavailable: 'No se pudo confirmar el acceso a esta sala.',
   room_full: 'La sala ya alcanzó el máximo de participantes.',
   room_banned: 'El anfitrión bloqueó el acceso de tu cuenta a esta sala.',
   ban_requires_account: 'Solo se puede banear a participantes con una cuenta.',
   cannot_ban_self: 'No puedes banear tu propia cuenta.',
   ban_limit: 'La sala alcanzó el máximo de cuentas baneadas.',
   invalid_session: 'La sesión de esta sala ya no está disponible.',
-  forbidden: 'Solo el anfitrión puede controlar la reproducción.',
+  forbidden: 'Solo el anfitrión puede realizar esa acción.',
   rate_limited: 'Espera un momento antes de enviar otro mensaje.',
 };
 
@@ -171,8 +174,8 @@ function sendFrame(socket, frame) {
   }
 }
 
-function sendError(socket, code) {
-  send(socket, { type: 'error', code, message: messages[code] });
+function sendError(socket, code, operation) {
+  send(socket, { type: 'error', code, message: messages[code], operation });
 }
 
 function retire(socket, code = 1000) {
@@ -200,7 +203,7 @@ export class Room extends DurableObject {
     }
     const intent = request.headers.get('X-Manu-Room-Action');
     const code = request.headers.get('X-Manu-Room-Code') ?? '';
-    if (!roomCodePattern.test(code) || !['create', 'join', 'resume'].includes(intent)) {
+    if (!roomCodePattern.test(code) || !['create', 'join', 'resume', 'join_friend'].includes(intent)) {
       return new Response(messages.invalid_request, { status: 400 });
     }
     if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
@@ -217,12 +220,20 @@ export class Room extends DurableObject {
 
     const now = Date.now();
     await this.expire(now);
+    if (intent !== 'create' && this.room?.code !== code) {
+      return new Response(messages.room_not_found, { status: 404 });
+    }
+    const friendId = intent === 'join_friend' ? request.headers.get('X-Manu-Room-Friend') : null;
+    if (intent === 'join_friend') {
+      const error = await this.friendJoinError(friendId, profile.id);
+      if (error) {
+        const status = { friend_room_not_found: 404, room_private: 403, service_unavailable: 503 }[error];
+        return new Response(messages[error], { status });
+      }
+    }
     const pending = this.pending();
     if (intent === 'create' && (this.room || pending.some(({ peer }) => peer.intent === 'create'))) {
       return new Response('El código ya está reservado.', { status: 409 });
-    }
-    if (intent !== 'create' && this.room?.code !== code) {
-      return new Response(messages.room_not_found, { status: 404 });
     }
     if (pending.length >= pendingLimit) {
       return new Response(messages.rate_limited, { status: 429 });
@@ -231,7 +242,7 @@ export class Room extends DurableObject {
     const [client, socket] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(socket);
     socket.serializeAttachment({
-      id: crypto.randomUUID(), code, intent, profile, country, deadline: now + handshakeLimitMs,
+      id: crypto.randomUUID(), code, intent, profile, friendId, country, deadline: Date.now() + handshakeLimitMs,
       rateStartedAt: now, rateCount: 0,
     });
     await this.schedule();
@@ -256,6 +267,23 @@ export class Room extends DurableObject {
       return new Response('Esta persona ya está en la sala.', { status: 409 });
     }
     return new Response(null, { status: 204 });
+  }
+
+  async friendJoinError(friendId, accountId) {
+    const room = this.room;
+    const friendIsConnected = () => this.active().some(({ member }) => member.accountId === friendId);
+    if (!room || !friendId || !friendIsConnected()) return 'friend_room_not_found';
+    if (room.isPublic === true) return null;
+
+    let invitation;
+    try {
+      invitation = await this.env.ACCOUNT_DB.prepare(`SELECT expires_at FROM room_invitations
+        WHERE recipient_id = ?1 AND room_code = ?2`).bind(accountId, room.code).first();
+    } catch {
+      return 'service_unavailable';
+    }
+    if (this.room !== room || !friendIsConnected()) return 'friend_room_not_found';
+    return room.isPublic === true || invitation?.expires_at > Date.now() ? null : 'room_private';
   }
 
   pending() {
@@ -400,14 +428,21 @@ export class Room extends DurableObject {
       token = makeToken();
       member = makeMember(peer, 'host');
       this.room = {
-        code: peer.code, members: { [token]: member }, messages: [], messageId: 0,
+        code: peer.code, isPublic: false, members: { [token]: member }, messages: [], messageId: 0,
         state: { ...playback, revision: 1, updatedAtMs: now },
       };
       arrival = this.membershipNotice(member, 'join', now);
     } else {
-      const code = typeof action.code === 'string' ? action.code.trim().toUpperCase() : '';
-      if (code !== peer.code) return 'invalid_request';
-      if (this.room?.code !== code) return 'room_not_found';
+      if (action.type === 'join_friend') {
+        if (action.friendId !== peer.friendId) return 'invalid_request';
+        const error = await this.friendJoinError(peer.friendId, peer.profile.id);
+        if (error) return error;
+        if (Date.now() >= peer.deadline || !socket.deserializeAttachment()) return 'invalid_request';
+      } else {
+        const code = typeof action.code === 'string' ? action.code.trim().toUpperCase() : '';
+        if (code !== peer.code) return 'invalid_request';
+      }
+      if (this.room?.code !== peer.code) return 'room_not_found';
       if (this.room.bannedAccounts?.includes(peer.profile.id)) return 'room_banned';
       if (action.type === 'resume') {
         token = action.resumeToken;
@@ -438,12 +473,12 @@ export class Room extends DurableObject {
       }
     }
 
-    socket.serializeAttachment({ ...peer, profile: null, token, intent: null, deadline: null });
+    socket.serializeAttachment({ ...peer, profile: null, friendId: null, token, intent: null, deadline: null, handshaking: null });
     await this.ctx.storage.put('room', this.room);
     await this.schedule();
     const { members, hostConnected, participants } = this.presence();
     send(socket, {
-      type: 'room', code: this.room.code, role: member.role, resumeToken: token,
+      type: 'room', code: this.room.code, isPublic: this.room.isPublic === true, role: member.role, resumeToken: token,
       participantId: member.publicId ?? member.peerId,
       state: this.room.state, serverTimeMs: now, members, hostConnected, participants,
       messages: this.room.messages,
@@ -519,6 +554,8 @@ export class Room extends DurableObject {
       return;
     }
     if (peer.deadline) {
+      if (peer.handshaking) return;
+      socket.serializeAttachment({ ...peer, handshaking: true });
       await this.expire(now);
       if (!socket.deserializeAttachment()) return;
       const error = await this.handshake(socket, peer, action, now);
@@ -541,6 +578,26 @@ export class Room extends DurableObject {
       return;
     }
     switch (action.type) {
+    case 'visibility': {
+      if (member.role !== 'host') {
+        sendError(socket, 'forbidden', 'visibility');
+        return;
+      }
+      const { isPublic } = action;
+      if (typeof isPublic !== 'boolean') {
+        sendError(socket, 'invalid_request', 'visibility');
+        return;
+      }
+      const event = { type: 'visibility', isPublic };
+      if ((this.room.isPublic === true) === isPublic) {
+        send(socket, event);
+        return;
+      }
+      this.room.isPublic = isPublic;
+      await this.ctx.storage.put('room', this.room);
+      this.broadcast(event);
+      break;
+    }
     case 'state': {
       if (member.role !== 'host') {
         sendError(socket, 'forbidden');
