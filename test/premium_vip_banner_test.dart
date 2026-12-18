@@ -12,7 +12,7 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 void main() {
-  testWidgets('only Standard accounts see the dismissible VIP invitation', (
+  testWidgets('guests and Standard accounts can dismiss the VIP invitation', (
     tester,
   ) async {
     final originalPreferences = SharedPreferencesAsyncPlatform.instance;
@@ -56,18 +56,26 @@ void main() {
 
     final title = find.text('¿Quieres ver sin anuncios?');
     final standard = account('standard-account', 'standard');
-    await show(account('guest', 'standard', signedIn: false));
-    expect(title, findsNothing);
-    await show(account('premium-account', 'premium'));
-    expect(title, findsNothing);
-    await show(standard);
+    final guest = account('guest', 'standard', signedIn: false);
+    await show(guest);
     expect(title, findsOneWidget);
     await tester.tap(title);
     expect(profileOpens, 1);
     await tester.tap(find.byTooltip('Cerrar invitación a VIP'));
     await tester.pumpAndSettle();
     expect(title, findsNothing);
-    expect(profileOpens, 1);
+    await show(account('premium-account', 'premium'));
+    expect(title, findsNothing);
+    await show(guest);
+    expect(title, findsNothing);
+    await show(standard);
+    expect(title, findsOneWidget);
+    await tester.tap(title);
+    expect(profileOpens, 2);
+    await tester.tap(find.byTooltip('Cerrar invitación a VIP'));
+    await tester.pumpAndSettle();
+    expect(title, findsNothing);
+    expect(profileOpens, 2);
 
     // Recreating the banner reads the dismissal for this account.
     await tester.pumpWidget(const SizedBox.shrink());

@@ -70,12 +70,19 @@ void main() {
     );
     expect(tabs, findsNWidgets(3));
     expect(find.byType(RequestCountBadge), findsOneWidget);
+    final profileCard = find.ancestor(
+      of: find.text('Plan Estándar'),
+      matching: find.byType(Card),
+    );
     for (final width in [320.0, 1280.0]) {
       tester.view.physicalSize = Size(width, 760);
       await tester.pumpAndSettle();
       for (var i = 0; i < 3; i++) {
         expect(tester.getSize(tabs.at(i)).width, closeTo(width / 3, 0.1));
       }
+      final gutter = width < 720 ? 12 : 20;
+      expect(tester.getRect(profileCard).left, gutter);
+      expect(tester.getSize(profileCard).width, width - 2 * gutter);
     }
     tester.view.physicalSize = const Size(320, 760);
     await tester.pumpAndSettle();
@@ -101,6 +108,9 @@ void main() {
     expect(launch.arguments['url'], 'https://ko-fi.com/soybryam06c');
     expect(launch.arguments['useWebView'], isFalse);
     expect(find.text('Plan Estándar'), findsOneWidget);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 
@@ -218,6 +228,17 @@ void main() {
     expect(find.text('Online'), findsOneWidget);
     expect(find.text('En sala'), findsOneWidget);
     expect(find.text('Desconectado'), findsOneWidget);
+    final friendCard = find.ancestor(
+      of: find.text('Ana'),
+      matching: find.byType(Card),
+    );
+    expect(tester.getSize(friendCard).width, 326);
+    tester.view.physicalSize = const Size(1280, 760);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(friendCard).left, 20);
+    expect(tester.getSize(friendCard).width, 1240);
+    tester.view.physicalSize = const Size(350, 760);
+    await tester.pumpAndSettle();
     await tester.tap(
       find.text('Lía'),
       buttons: kSecondaryMouseButton,
@@ -256,9 +277,22 @@ void main() {
       of: find.text('Leo'),
       matching: find.byType(Card),
     );
-    await tester.tap(
-      find.descendant(of: leoCard, matching: find.text('Aceptar')),
+    final accept = find.descendant(of: leoCard, matching: find.text('Aceptar'));
+    expect(tester.getSize(leoCard).width, 326);
+    expect(
+      tester.getCenter(accept).dy,
+      greaterThan(tester.getCenter(find.text('Leo')).dy),
     );
+    tester.view.physicalSize = const Size(1280, 760);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(leoCard).width, 1240);
+    expect(
+      tester.getCenter(accept).dy,
+      closeTo(tester.getCenter(find.text('Leo')).dy, 1),
+    );
+    tester.view.physicalSize = const Size(350, 760);
+    await tester.pumpAndSettle();
+    await tester.tap(accept);
     await tester.pumpAndSettle();
     expect(tester.widget<RequestCountBadge>(badge).count, 1);
     await tester.tap(find.text('Rechazar'));

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'offline_media_store.dart';
 import 'saved_anime_identity.dart';
 
 class PlaybackRecord {
@@ -61,7 +62,7 @@ class PlaybackRecord {
   Map<String, Object?> toJson() => {
     'key': key,
     'title': title,
-    'source': source,
+    'source': key.startsWith('offline:') ? key : source,
     'episodeLabel': episodeLabel,
     'posterUrl': posterUrl,
     'serverId': serverId,
@@ -73,14 +74,21 @@ class PlaybackRecord {
 }
 
 class PlaybackStore {
-  PlaybackStore({SharedPreferencesAsync? preferences})
-    : _preferences = preferences ?? SharedPreferencesAsync();
+  PlaybackStore({
+    SharedPreferencesAsync? preferences,
+    OfflineMediaStore? offlineMedia,
+  }) : _preferences = preferences ?? SharedPreferencesAsync(),
+       _offlineMedia =
+           offlineMedia ?? OfflineMediaStore(preferences: preferences);
 
-  static final instance = PlaybackStore();
+  static final instance = PlaybackStore(
+    offlineMedia: OfflineMediaStore.instance,
+  );
   static const _prefix = 'manu.playback.v1.';
   static const _resumePreference = 'manu.settings.autoResume';
   static const _nextEpisodePreference = 'manu.settings.autoNextEpisode';
   final SharedPreferencesAsync _preferences;
+  final OfflineMediaStore _offlineMedia;
   final _migratedAnimeIds = <int, SavedAnimeIdentity>{};
   Future<void> _lastWrite = Future<void>.value();
 
@@ -106,7 +114,31 @@ class PlaybackStore {
         ? 'anime:$legacyAnimeId:${match[2]}'
         : key;
     if (newKey == oldKey || _currentKey(oldKey) == newKey && newKey == key) {
-      return _decode(await _preferences.getString('$_prefix$newKey'));
+      final raw = await _preferences.getString('$_prefix$newKey');
+      final record = _decode(raw);
+      if (record == null || !key.startsWith('offline:')) return record;
+      if (record.key != key) return null;
+      final path = await _offlineMedia.pathForId(
+        key.substring('offline:'.length),
+      );
+      if (path == null) return null;
+      if (record.source != key) {
+        // Migrate the old absolute path without overwriting newer progress.
+        final write = _lastWrite.then((_) async {
+          if (await _preferences.getString('$_prefix$key') == raw) {
+            await _preferences.setString(
+              '$_prefix$key',
+              jsonEncode(record.toJson()),
+            );
+          }
+        });
+        _lastWrite = write.then<void>(
+          (_) {},
+          onError: (Object _, StackTrace _) {},
+        );
+        await write;
+      }
+      return PlaybackRecord.fromJson({...record.toJson(), 'source': path});
     }
     final values = await _preferences.getAll(
       allowList: {'$_prefix$newKey', '$_prefix$oldKey'},
@@ -224,6 +256,39 @@ class PlaybackStore {
   Future<void> remove(String key) {
     final write = _lastWrite.then((_) {
       return _preferences.remove('$_prefix${_currentKey(key)}');
+    });
+    _lastWrite = write.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return write;
+  }
+
+  Future<void> removeFromContinueWatching(PlaybackRecord record) {
+    final write = _lastWrite.then((_) async {
+      final keys = (await _preferences.getKeys())
+          .where((key) => key.startsWith(_prefix))
+          .map((key) => key.substring(_prefix.length))
+          .toList();
+      final hasOfflineHistory =
+          record.key.startsWith('offline:') ||
+          keys.any((key) => key.startsWith('offline:'));
+      final offlineAnimeIds = <String, int>{
+        if (hasOfflineHistory)
+          for (final video in await _offlineMedia.list())
+            'offline:${video.id}': ?video.animeId,
+      };
+
+      int? seriesId(String key) {
+        final id = _animeIdFromKey(key) ?? offlineAnimeIds[key];
+        return _migratedAnimeIds[id]?.id ?? id;
+      }
+
+      final target = seriesId(record.key);
+      final toRemove = {
+        '$_prefix${_currentKey(record.key)}',
+        if (target != null)
+          for (final key in keys)
+            if (seriesId(key) == target) '$_prefix$key',
+      };
+      await _preferences.clear(allowList: toRemove);
     });
     _lastWrite = write.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return write;

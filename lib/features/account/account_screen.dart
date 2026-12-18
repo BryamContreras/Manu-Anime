@@ -351,96 +351,119 @@ class _AccountScreenState extends State<AccountScreen>
     final signingIn = _session.status == AccountStatus.signingIn;
     final saving = _session.saving || _choosingPhoto;
     final message = _photoError ?? _session.message;
-    return Align(
-      alignment: Alignment.topCenter,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 450),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+    final identity = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AccountAvatar(profile: profile, radius: 30),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                profile?.name ?? 'Tu perfil en Manu Anime',
+                style: theme.textTheme.titleLarge,
+              ),
+              if (profile != null) ...[
+                const SizedBox(height: 3),
+                Text(
+                  'Plan ${profile.tier.label}',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+                if (profile.tier == AccountTier.standard) ...[
+                  const SizedBox(height: 4),
+                  FilledButton.tonalIcon(
+                    onPressed: _showPremiumBenefits,
+                    icon: const Icon(Icons.workspace_premium_outlined),
+                    label: const Text('Obtener Premium VIP'),
+                  ),
+                ],
+              ],
+              const SizedBox(height: 4),
+              Text(
+                profile != null
+                    ? 'Tu nombre y foto se muestran a los participantes de tus salas.'
+                    : signingIn
+                    ? 'Completa el inicio de sesión en tu navegador.'
+                    : 'Entra con Google para usar tu nombre y foto en las salas.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final buttons = <Widget>[
+      if (profile != null) ...[
+        OutlinedButton.icon(
+          onPressed: saving ? null : () => unawaited(_editName(profile)),
+          icon: const Icon(Icons.edit_outlined),
+          label: const Text('Editar nombre'),
+        ),
+        OutlinedButton.icon(
+          onPressed: saving ? null : () => unawaited(_choosePhoto()),
+          icon: const Icon(Icons.photo_camera_outlined),
+          label: const Text('Cambiar foto'),
+        ),
+        TextButton(
+          onPressed: saving ? null : () => unawaited(_signOut()),
+          child: const Text('Cerrar sesión'),
+        ),
+      ] else if (signingIn)
+        TextButton(
+          onPressed: _session.cancelSignIn,
+          child: const Text('Cancelar'),
+        )
+      else if (!restoring)
+        FilledButton(
+          onPressed: saving ? null : () => unawaited(_signIn()),
+          child: const Text('Continuar con Google'),
+        ),
+    ];
+    return SingleChildScrollView(
+      padding: accountContentPadding(context),
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final inline = constraints.maxWidth >= 720;
+              final actions = Wrap(
+                alignment: inline ? WrapAlignment.end : WrapAlignment.start,
+                spacing: 8,
+                children: buttons,
+              );
+              return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Center(child: AccountAvatar(profile: profile, radius: 44)),
-                  const SizedBox(height: 18),
-                  Text(
-                    profile?.name ?? 'Tu perfil en Manu Anime',
-                    style: theme.textTheme.titleLarge,
-                    textAlign: TextAlign.center,
-                  ),
-                  if (profile != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      'Plan ${profile.tier.label}',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
-                    if (profile.tier == AccountTier.standard) ...[
-                      const SizedBox(height: 10),
-                      Center(
-                        child: FilledButton.tonalIcon(
-                          onPressed: _showPremiumBenefits,
-                          icon: const Icon(Icons.workspace_premium_outlined),
-                          label: const Text('Obtener Premium VIP'),
-                        ),
-                      ),
+                  if (inline && buttons.isNotEmpty)
+                    Row(
+                      children: [
+                        Expanded(child: identity),
+                        const SizedBox(width: 16),
+                        Expanded(child: actions),
+                      ],
+                    )
+                  else ...[
+                    identity,
+                    if (buttons.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      actions,
                     ],
                   ],
-                  const SizedBox(height: 8),
-                  Text(
-                    profile == null
-                        ? 'Entra con Google para usar tu nombre y foto en las salas.'
-                        : 'Tu nombre y foto se muestran a los participantes de tus salas.',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 20),
-                  if (profile != null) ...[
-                    OutlinedButton.icon(
-                      onPressed: saving
-                          ? null
-                          : () => unawaited(_editName(profile)),
-                      icon: const Icon(Icons.edit_outlined),
-                      label: const Text('Editar nombre'),
-                    ),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: saving
-                          ? null
-                          : () => unawaited(_choosePhoto()),
-                      icon: const Icon(Icons.photo_camera_outlined),
-                      label: const Text('Cambiar foto'),
-                    ),
-                    const SizedBox(height: 12),
-                    TextButton(
-                      onPressed: saving ? null : () => unawaited(_signOut()),
-                      child: const Text('Cerrar sesión'),
-                    ),
-                  ] else if (signingIn) ...[
-                    const Text('Completa el inicio de sesión en tu navegador.'),
-                    TextButton(
-                      onPressed: _session.cancelSignIn,
-                      child: const Text('Cancelar'),
-                    ),
-                  ] else if (!restoring) ...[
-                    FilledButton(
-                      onPressed: saving ? null : () => unawaited(_signIn()),
-                      child: const Text('Continuar con Google'),
-                    ),
-                  ],
                   if (restoring || signingIn || saving) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     const LinearProgressIndicator(
                       semanticsLabel: 'Cargando la cuenta',
                     ),
                   ],
                   if (message != null) ...[
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 8),
                     Semantics(
                       liveRegion: true,
                       child: Text(
@@ -450,8 +473,8 @@ class _AccountScreenState extends State<AccountScreen>
                     ),
                   ],
                 ],
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),

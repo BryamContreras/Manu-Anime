@@ -123,6 +123,7 @@ void main() {
       expect(account.profile?.tier, AccountTier.premium);
       await account.signOut();
       expect(account.status, AccountStatus.signedOut);
+      expect(account.isGuest, isTrue);
       expect(stored, isNull);
       expect(calls.last, '/v1/auth/session');
     },
@@ -131,6 +132,41 @@ void main() {
   test('unknown account tiers use the standard display', () {
     final profile = AccountProfile.fromJson({..._profile, 'tier': 'unknown'});
     expect(profile.tier, AccountTier.standard);
+  });
+
+  test('recognizes a guest after checking local session storage', () async {
+    final account = AccountSession(
+      client: MockClient(
+        (_) async => fail('A guest needs no account request.'),
+      ),
+      readToken: () async => null,
+    );
+    addTearDown(account.dispose);
+
+    expect(account.isGuest, isFalse);
+    await account.restore();
+    expect(account.isGuest, isTrue);
+  });
+
+  test('does not treat a failed session check as a guest', () async {
+    var unavailable = true;
+    final account = AccountSession(
+      client: MockClient((_) async {
+        if (unavailable) return _response({}, 503);
+        return _response({
+          'profile': {..._profile, 'tier': 'premium'},
+        });
+      }),
+      readToken: () async => 'official-session',
+    );
+    addTearDown(account.dispose);
+
+    await account.restore();
+    expect(account.isGuest, isFalse);
+    unavailable = false;
+    await account.restore();
+    expect(account.profile?.tier, AccountTier.premium);
+    expect(account.isGuest, isFalse);
   });
 
   testWidgets('displays the server account tier in Mi cuenta', (tester) async {
@@ -169,6 +205,7 @@ void main() {
 
     await account.restore();
     expect(account.status, AccountStatus.signedOut);
+    expect(account.isGuest, isTrue);
     expect(account.profile, isNull);
     expect(account.message, contains('caducó'));
     expect(stored, isNull);

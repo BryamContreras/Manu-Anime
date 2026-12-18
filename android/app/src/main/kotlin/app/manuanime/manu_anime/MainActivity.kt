@@ -21,10 +21,12 @@ class MainActivity : FlutterActivity() {
     private var fullscreenState: FullscreenState? = null
     private val channelName = "app.manuanime/player_fullscreen"
     private var pictureInPicture: PlayerPictureInPicture? = null
+    private var rewardedAds: EpisodeRewardedAds? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         pictureInPicture = PlayerPictureInPicture(this, flutterEngine.dartExecutor.binaryMessenger)
+        rewardedAds = EpisodeRewardedAds(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -55,6 +57,8 @@ class MainActivity : FlutterActivity() {
         exitFullscreen()
         pictureInPicture?.close()
         pictureInPicture = null
+        rewardedAds?.close()
+        rewardedAds = null
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler(null)
         super.cleanUpFlutterEngine(flutterEngine)

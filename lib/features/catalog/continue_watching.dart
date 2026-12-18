@@ -10,12 +10,14 @@ class ContinueWatching extends StatefulWidget {
   const ContinueWatching({
     required this.recent,
     required this.onResume,
+    this.onRemove,
     this.loadEpisode,
     super.key,
   });
 
   final Future<List<PlaybackRecord>> recent;
   final ValueChanged<PlaybackRecord> onResume;
+  final Future<void> Function(PlaybackRecord)? onRemove;
   final Future<Episode?> Function(int animeId, int episode)? loadEpisode;
 
   @override
@@ -27,6 +29,8 @@ class _ContinueWatchingState extends State<ContinueWatching> {
   static const _thumbnailLimit = 32;
   static const _thumbnailLifetime = Duration(minutes: 15);
   final _thumbnails = <String, ({DateTime requestedAt, Future<String?> url})>{};
+  final _removing = <Object>{};
+  final _dismissedThrough = <Object, DateTime>{};
 
   @override
   void didUpdateWidget(covariant ContinueWatching oldWidget) {
@@ -34,16 +38,48 @@ class _ContinueWatchingState extends State<ContinueWatching> {
     if (oldWidget.loadEpisode != widget.loadEpisode) _thumbnails.clear();
   }
 
-  static List<PlaybackRecord> _recentSeries(List<PlaybackRecord> records) {
+  static Object _seriesKey(PlaybackRecord record) =>
+      record.episode?.animeId ?? record.key;
+
+  List<PlaybackRecord> _recentSeries(List<PlaybackRecord> records) {
     final seenSeries = <Object>{};
     final visible = <PlaybackRecord>[];
     // PlaybackStore.recent orders records from newest to oldest.
     for (final record in records) {
-      if (!seenSeries.add(record.episode?.animeId ?? record.key)) continue;
+      final key = _seriesKey(record);
+      final dismissedThrough = _dismissedThrough[key];
+      if (_removing.contains(key) ||
+          (dismissedThrough != null &&
+              !record.updatedAt.isAfter(dismissedThrough)) ||
+          !seenSeries.add(key)) {
+        continue;
+      }
       visible.add(record);
       if (visible.length == _seriesLimit) break;
     }
     return visible;
+  }
+
+  Future<void> _remove(PlaybackRecord record) async {
+    final remove = widget.onRemove;
+    final key = _seriesKey(record);
+    if (remove == null || _removing.contains(key)) return;
+    setState(() => _removing.add(key));
+    try {
+      await remove(record);
+      // FutureBuilder can retain an older snapshot while the list reloads.
+      if (mounted) _dismissedThrough[key] = record.updatedAt;
+    } on Exception {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No se pudo quitar el anime del historial.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _removing.remove(key));
+    }
   }
 
   Future<String?>? _thumbnailFor(PlaybackRecord record) {
@@ -119,6 +155,9 @@ class _ContinueWatchingState extends State<ContinueWatching> {
                       thumbnailUrl: thumbnail.data,
                       cacheWidth: cacheWidth,
                       onTap: () => widget.onResume(record),
+                      onRemove: widget.onRemove == null
+                          ? null
+                          : () => _remove(record),
                     ),
                   );
                 },
@@ -137,6 +176,7 @@ class _ContinueEpisode extends StatelessWidget {
     required this.thumbnailUrl,
     required this.cacheWidth,
     required this.onTap,
+    required this.onRemove,
   });
 
   static const coverAspectRatio = 16 / 9;
@@ -145,6 +185,7 @@ class _ContinueEpisode extends StatelessWidget {
   final String? thumbnailUrl;
   final int cacheWidth;
   final VoidCallback onTap;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -172,7 +213,9 @@ class _ContinueEpisode extends StatelessWidget {
           start: 8,
           end: 8,
           child: Align(
-            alignment: AlignmentDirectional.centerEnd,
+            alignment: onRemove == null
+                ? AlignmentDirectional.centerEnd
+                : AlignmentDirectional.centerStart,
             child: ExcludeSemantics(
               child: CatalogPosterBadge(
                 child: Text(
@@ -184,6 +227,23 @@ class _ContinueEpisode extends StatelessWidget {
             ),
           ),
         ),
+        if (onRemove != null)
+          PositionedDirectional(
+            top: 0,
+            end: 0,
+            child: IconButton(
+              tooltip: 'Quitar ${record.title} de Continuar viendo',
+              onPressed: onRemove,
+              style: IconButton.styleFrom(
+                backgroundColor: const Color(0xCC17171A),
+                foregroundColor: Colors.white,
+                fixedSize: const Size.square(34),
+                minimumSize: const Size.square(34),
+                padding: EdgeInsets.zero,
+              ),
+              icon: const Icon(Icons.close_rounded, size: 19),
+            ),
+          ),
         Positioned(
           left: 0,
           right: 0,

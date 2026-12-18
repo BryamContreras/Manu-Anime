@@ -1,0 +1,88 @@
+name: Compilar Apple
+
+on: workflow_call
+
+permissions:
+  contents: read
+
+jobs:
+  apple:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ios, macos]
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: '3.47.2'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+
+      - name: Preparar compilación
+        run: |
+          xcodebuild -version
+          pod --version
+          version=$(awk '/^version: / { sub(/\+.*/, "", $2); print $2; exit }' pubspec.yaml)
+          test -n "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          mkdir -p build/apple-artifacts
+
+      - name: Compilar IPA sin firma
+        if: matrix.platform == 'ios'
+        env:
+          GAME_ID: ${{ vars.UNITY_ADS_IOS_GAME_ID }}
+          PLACEMENT: ${{ vars.UNITY_ADS_IOS_REWARDED_PLACEMENT_ID }}
+          TEST_MODE: ${{ vars.UNITY_ADS_TEST_MODE || 'true' }}
+        run: |
+          if [[ -z "$GAME_ID" || -z "$PLACEMENT" ]]; then
+            echo '::warning::Sin los dos ID de Unity para iOS se usará la promoción de Premium.'
+          fi
+          flutter build ios --release --no-codesign --no-pub \
+            "--dart-define=UNITY_ADS_IOS_GAME_ID=$GAME_ID" \
+            "--dart-define=UNITY_ADS_IOS_REWARDED_PLACEMENT_ID=$PLACEMENT" \
+            "--dart-define=UNITY_ADS_TEST_MODE=$TEST_MODE"
+          app=build/ios/iphoneos/Runner.app
+          plutil -lint "$app/Info.plist"
+          lipo -verify_arch arm64 "$app/Runner"
+          test -f "$app/Frameworks/App.framework/App"
+          test -f "$app/Frameworks/Flutter.framework/Flutter"
+          test -f "$app/Frameworks/UnityAds.framework/UnityAds"
+          find "$app" -iname '*mpv*.framework' -print | grep -i mpv
+          ipa="build/apple-artifacts/Manu-Anime-$VERSION-iOS-unsigned.ipa"
+          mkdir -p build/ios/Payload
+          ditto "$app" build/ios/Payload/Runner.app
+          ditto -c -k --norsrc --keepParent build/ios/Payload "$ipa"
+          unzip -tq "$ipa"
+          unzip -Z1 "$ipa" | grep -Fx 'Payload/Runner.app/Info.plist'
+          echo "PACKAGE=$ipa" >> "$GITHUB_ENV"
+
+      - name: Compilar y comprobar la aplicación de macOS
+        if: matrix.platform == 'macos'
+        env:
+          SPONSOR_URL: ${{ vars.DESKTOP_AD_VIDEO_URL }}
+        run: |
+          flutter build macos --release --no-pub "--dart-define=DESKTOP_AD_VIDEO_URL=$SPONSOR_URL"
+          app="build/macos/Build/Products/Release/Manu Anime.app"
+          plutil -lint "$app/Contents/Info.plist"
+          test -x "$app/Contents/MacOS/Manu Anime"
+          lipo -archs "$app/Contents/MacOS/Manu Anime"
+          find "$app" -iname '*mpv*.framework' -print | grep -i mpv
+          codesign --force --deep --sign - --entitlements macos/Runner/Release.entitlements "$app"
+          codesign --verify --deep --strict "$app"
+          zip="build/apple-artifacts/Manu-Anime-$VERSION-macOS.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
+          unzip -tq "$zip"
+          echo "PACKAGE=$zip" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ env.PACKAGE }}
+          archive: false
+          if-no-files-found: error

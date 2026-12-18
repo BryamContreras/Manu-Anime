@@ -104,6 +104,7 @@ void main() {
     tester.view.physicalSize = const Size(1140, 900);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
     final appearance = await AppearanceSettings.load();
     addTearDown(appearance.dispose);
@@ -124,6 +125,16 @@ void main() {
     await tester.pumpAndSettle(const Duration(milliseconds: 400));
     await tester.tap(find.text('Ajustes'));
     await tester.pumpAndSettle();
+
+    final appearanceTitle = find.text('Apariencia');
+    final playbackTitle = find.text('Reproducción');
+    final roomTitle = find.text('Sala');
+    final appearanceOrigin = tester.getTopLeft(appearanceTitle);
+    final playbackOrigin = tester.getTopLeft(playbackTitle);
+    expect(appearanceOrigin.dx, lessThan(90));
+    expect(playbackOrigin.dx, greaterThan(570));
+    expect(playbackOrigin.dy, closeTo(appearanceOrigin.dy, .5));
+    expect(tester.getTopLeft(roomTitle).dx, closeTo(playbackOrigin.dx, .5));
 
     final autoplay = find.widgetWithText(
       SwitchListTile,
@@ -153,7 +164,7 @@ void main() {
       final swatch = find.byTooltip(accent.label);
       expect(swatch, findsOneWidget);
       expect(find.text(accent.label), findsNothing);
-      expect(tester.getSize(swatch), const Size.square(56));
+      expect(tester.getSize(swatch), const Size.square(48));
     }
     await tester.tap(find.text('Claro'));
     await tester.pumpAndSettle();
@@ -183,11 +194,19 @@ void main() {
     expect(find.byTooltip('Abrir reproductor'), findsNothing);
     await tester.tap(find.byTooltip('Ajustes'));
     await tester.pumpAndSettle();
+    final mobileAppearance = tester.getTopLeft(appearanceTitle);
+    final mobilePlayback = tester.getTopLeft(playbackTitle);
+    final mobileRoom = tester.getTopLeft(roomTitle);
+    expect(mobileAppearance.dx, lessThan(60));
+    expect(mobilePlayback.dx, closeTo(mobileAppearance.dx, .5));
+    expect(mobileRoom.dx, closeTo(mobileAppearance.dx, .5));
+    expect(mobilePlayback.dy, greaterThan(mobileAppearance.dy));
+    expect(mobileRoom.dy, greaterThan(mobilePlayback.dy));
     final rows = {
       for (final accent in AccentColor.values)
         tester.getCenter(find.byTooltip(accent.label)).dy,
     };
-    expect(rows, hasLength(2));
+    expect(rows, hasLength(1));
     final mintButton = find.ancestor(
       of: find.byTooltip(AccentColor.mint.label),
       matching: find.byType(IconButton),
@@ -196,9 +215,19 @@ void main() {
     await tester.scrollUntilVisible(
       autoplay,
       120,
-      scrollable: find.byType(Scrollable),
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('settings-list')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
     expect(tester.widget<SwitchListTile>(autoplay).value, isFalse);
+
+    tester.view.physicalSize = const Size(320, 650);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -228,7 +257,7 @@ void main() {
     expect(nav, findsOneWidget);
     final bar = tester.widget<NavigationBar>(nav);
     expect(bar.labelBehavior, NavigationDestinationLabelBehavior.alwaysShow);
-    expect(bar.height, 60);
+    expect(bar.height, 68);
     expect(bar.backgroundColor?.a, lessThan(1));
     expect(
       find.ancestor(of: nav, matching: find.byType(BackdropFilter)),

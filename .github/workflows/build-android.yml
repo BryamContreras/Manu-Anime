@@ -44,6 +44,10 @@ jobs:
       - name: Compilar y verificar los APK
         id: apks
         shell: bash
+        env:
+          GAME_ID: ${{ vars.UNITY_ADS_ANDROID_GAME_ID || '800542845' }}
+          PLACEMENT: ${{ vars.UNITY_ADS_ANDROID_REWARDED_PLACEMENT_ID || 'Manu_Anime_Android' }}
+          TEST_MODE: ${{ vars.UNITY_ADS_TEST_MODE || 'true' }}
         run: |
           version=$(awk '/^version: / { sub(/\+.*/, "", $2); print $2; exit }' pubspec.yaml)
           test -n "$version"
@@ -53,13 +57,16 @@ jobs:
           artifact_dir=build/android-artifacts
           mkdir -p "$artifact_dir"
 
-          flutter build apk --release --no-pub --split-per-abi \
+          ads=("--dart-define=UNITY_ADS_ANDROID_GAME_ID=$GAME_ID"
+               "--dart-define=UNITY_ADS_ANDROID_REWARDED_PLACEMENT_ID=$PLACEMENT"
+               "--dart-define=UNITY_ADS_TEST_MODE=$TEST_MODE")
+          flutter build apk --release --no-pub "${ads[@]}" --split-per-abi \
             --android-project-arg=force-version-code-ignoring-abi=true
           for abi in arm64-v8a armeabi-v7a x86_64; do
             cp "$apk_dir/app-$abi-release.apk" "$artifact_dir/Manu-Anime-$version-$abi.apk"
           done
 
-          flutter build apk --release --no-pub --target-platform=android-arm,android-arm64
+          flutter build apk --release --no-pub "${ads[@]}" --target-platform=android-arm,android-arm64
           cp "$apk_dir/app-release.apk" "$artifact_dir/Manu-Anime-$version-arm-universal.apk"
 
           python3 .github/scripts/verify_android_apks.py "$artifact_dir" "$version"

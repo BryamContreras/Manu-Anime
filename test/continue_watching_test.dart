@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:manu_anime/data/catalog.dart';
@@ -158,5 +160,70 @@ void main() {
       thumbnailRequests.where((request) => request == (1, 8)),
       hasLength(1),
     );
+  });
+
+  testWidgets('hides the whole series until a newly watched episode returns', (
+    tester,
+  ) async {
+    PlaybackRecord episode(int number, int minute) => PlaybackRecord(
+      key: 'anime:8:$number',
+      title: 'Serie para quitar',
+      source: 'https://example.com/episode.mp4',
+      position: const Duration(minutes: 2),
+      duration: const Duration(minutes: 24),
+      updatedAt: DateTime(2026, 12, 18, 9, minute),
+    );
+    final latest = episode(3, 5);
+    final older = episode(2, 3);
+    final removal = Completer<void>();
+    final reloading = Completer<List<PlaybackRecord>>();
+    final removed = <PlaybackRecord>[];
+    final resumed = <PlaybackRecord>[];
+    var recent = Future.value([latest, older]);
+    late StateSetter rebuild;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (_, setState) {
+              rebuild = setState;
+              return ContinueWatching(
+                recent: recent,
+                onResume: resumed.add,
+                onRemove: (record) async {
+                  removed.add(record);
+                  await removal.future;
+                  rebuild(() {
+                    recent = reloading.future;
+                  });
+                },
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byTooltip('Quitar Serie para quitar de Continuar viendo'),
+    );
+    await tester.pumpAndSettle();
+    expect(removed, [latest]);
+    expect(resumed, isEmpty);
+    expect(find.byType(CatalogPosterCard), findsNothing);
+
+    removal.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(CatalogPosterCard), findsNothing);
+    reloading.complete([]);
+    await tester.pumpAndSettle();
+    expect(find.byType(CatalogPosterCard), findsNothing);
+
+    rebuild(() {
+      recent = Future.value([episode(2, 7)]);
+    });
+    await tester.pumpAndSettle();
+    expect(find.byType(CatalogPosterCard), findsOneWidget);
+    expect(find.text('Episodio 2'), findsOneWidget);
   });
 }

@@ -82,7 +82,10 @@ class AccountSession extends ChangeNotifier {
   static final officialOrigin = Uri.https(
     'manu-anime-rooms.manu-anime-cloudflare-rooms.workers.dev',
   );
-  static const _storage = FlutterSecureStorage();
+  static const _storage = FlutterSecureStorage(
+    // The downloadable macOS app is ad hoc signed, without a developer team.
+    mOptions: MacOsOptions(usesDataProtectionKeychain: false),
+  );
   static const _sessionKey = 'manu.account.v1.session';
 
   final http.Client _client;
@@ -104,6 +107,7 @@ class AccountSession extends ChangeNotifier {
   Future<void> _storageQueue = Future.value();
 
   AccountStatus get status => _status;
+  bool get isGuest => _restored && _status == AccountStatus.signedOut;
   AccountProfile? get profile => _profile;
   String? get message => _message;
   bool get saving => _saving;

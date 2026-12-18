@@ -114,4 +114,70 @@ void main() {
       expect(recent.single.position.inSeconds, 30);
     },
   );
+
+  test(
+    'removes only the selected series history across playback and downloads',
+    () async {
+      final original = SharedPreferencesAsyncPlatform.instance;
+      const anilistAppId = 0x40000000 + 51179;
+      const offlineKey = 'manu.offline.v1.video-AbC123';
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.withData({
+            offlineKey: jsonEncode({
+              'id': 'video-AbC123',
+              'title': 'Otra etiqueta para la misma serie',
+              'extension': 'mp4',
+              'bytes': 1200,
+              'savedAt': 1000,
+              'animeId': anilistAppId,
+              'episodeNumber': 3,
+            }),
+          });
+      addTearDown(() => SharedPreferencesAsyncPlatform.instance = original);
+
+      final playback = PlaybackStore();
+      PlaybackRecord record(String key, int minutes) => PlaybackRecord(
+        key: key,
+        title: 'Una etiqueta puede repetirse entre series',
+        source: 'Test',
+        position: Duration(minutes: minutes),
+        duration: const Duration(minutes: 20),
+        updatedAt: DateTime(2026, 12, 18, 8, minutes),
+      );
+      final downloaded = record('offline:video-AbC123', 4);
+      final manual = record('manual', 2);
+      final anotherAnime = record('anime:${anilistAppId}7:3', 3);
+      await playback.save(downloaded);
+      await playback.save(manual);
+      await playback.save(anotherAnime);
+      await playback.save(record('anime:$anilistAppId:4', 5));
+      await playback.migrateAnimeIds({
+        45950: (id: anilistAppId, title: 'Serie', posterUrl: null),
+      });
+      final queuedSave = playback.save(record('anime:45950:2', 6));
+      final queuedRemoval = playback.removeFromContinueWatching(downloaded);
+      await Future.wait([queuedSave, queuedRemoval]);
+
+      final reloaded = PlaybackStore();
+      expect((await reloaded.recent()).map((item) => item.key), [
+        anotherAnime.key,
+        manual.key,
+      ]);
+      expect(await reloaded.read(downloaded.key), isNull);
+      expect(
+        await reloaded.latestEpisode(anilistAppId, legacyAnimeId: 45950),
+        isNull,
+      );
+      expect(await SharedPreferencesAsync().getString(offlineKey), isNotNull);
+
+      final watchedAgain = record('anime:$anilistAppId:2', 7);
+      await reloaded.save(watchedAgain);
+      expect((await reloaded.recent()).first.key, watchedAgain.key);
+      await reloaded.removeFromContinueWatching(manual);
+      expect((await reloaded.recent()).map((item) => item.key), [
+        watchedAgain.key,
+        anotherAnime.key,
+      ]);
+    },
+  );
 }

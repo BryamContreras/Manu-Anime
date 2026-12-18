@@ -24,15 +24,24 @@ const _offlineVideoTypes = XTypeGroup(
 );
 
 class DownloadsScreen extends StatefulWidget {
-  const DownloadsScreen({super.key, this.embedded = false, this.loadEpisode})
-    : _anime = null;
+  const DownloadsScreen({
+    super.key,
+    this.embedded = false,
+    this.loadEpisode,
+    this.onHistoryChanged,
+  }) : _anime = null;
 
-  const DownloadsScreen._episodes(int animeId, String title, this.loadEpisode)
-    : embedded = false,
+  const DownloadsScreen._episodes(
+    int animeId,
+    String title,
+    this.loadEpisode,
+    this.onHistoryChanged,
+  ) : embedded = false,
       _anime = (id: animeId, title: title);
 
   final bool embedded;
   final Future<Episode?> Function(int animeId, int episodeNumber)? loadEpisode;
+  final VoidCallback? onHistoryChanged;
   final ({int id, String title})? _anime;
 
   @override
@@ -159,6 +168,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           ),
         ),
       );
+      if (mounted) widget.onHistoryChanged?.call();
     } catch (_) {
       if (mounted) _showMessage('No se pudo abrir el video.');
     }
@@ -228,6 +238,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     try {
       await _store.delete(video);
       await PlaybackStore.instance.remove('offline:${video.id}');
+      if (mounted) widget.onHistoryChanged?.call();
     } catch (_) {
       if (mounted) _showMessage('No se pudo eliminar el video.');
     }
@@ -340,6 +351,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                             entry.key,
                             entry.value.first.title,
                             widget.loadEpisode,
+                            widget.onHistoryChanged,
                           ),
                         ),
                       ),

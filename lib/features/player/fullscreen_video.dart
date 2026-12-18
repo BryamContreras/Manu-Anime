@@ -32,6 +32,8 @@ class FullscreenVideo extends StatefulWidget {
     this.showEpisodeNavigation = false,
     this.onPreviousEpisode,
     this.onNextEpisode,
+    this.previousEpisodeWithAd = false,
+    this.nextEpisodeWithAd = false,
     this.showOpeningSkip = false,
     this.onOpeningDismissed,
     this.isFullscreen = true,
@@ -58,6 +60,8 @@ class FullscreenVideo extends StatefulWidget {
   final bool showEpisodeNavigation;
   final VoidCallback? onPreviousEpisode;
   final VoidCallback? onNextEpisode;
+  final bool previousEpisodeWithAd;
+  final bool nextEpisodeWithAd;
   final bool showOpeningSkip;
   final VoidCallback? onOpeningDismissed;
   final bool isFullscreen;
@@ -572,7 +576,11 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final horizontal = constraints.maxWidth >= 900 ? 28.0 : 12.0;
-        final transportWidth = widget.showEpisodeNavigation ? 144 : 48;
+        final transportWidth = widget.showEpisodeNavigation
+            ? 144 +
+                  (widget.previousEpisodeWithAd ? 22 : 0) +
+                  (widget.nextEpisodeWithAd ? 22 : 0)
+            : 48;
         final compact =
             constraints.maxWidth <
             horizontal * 2 +
@@ -643,10 +651,11 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
                           child: Row(
                             children: [
                               if (widget.showEpisodeNavigation)
-                                IconButton(
-                                  tooltip: 'Episodio anterior',
+                                _episodeControl(
+                                  label: 'Episodio anterior',
                                   onPressed: widget.onPreviousEpisode,
-                                  icon: const Icon(Icons.skip_previous_rounded),
+                                  icon: Icons.skip_previous_rounded,
+                                  withAd: widget.previousEpisodeWithAd,
                                 ),
                               IconButton(
                                 tooltip: _playing ? 'Pausar' : 'Reproducir',
@@ -666,10 +675,11 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
                                 ),
                               ),
                               if (widget.showEpisodeNavigation)
-                                IconButton(
-                                  tooltip: 'Episodio siguiente',
+                                _episodeControl(
+                                  label: 'Episodio siguiente',
                                   onPressed: widget.onNextEpisode,
-                                  icon: const Icon(Icons.skip_next_rounded),
+                                  icon: Icons.skip_next_rounded,
+                                  withAd: widget.nextEpisodeWithAd,
                                 ),
                               const Spacer(),
                               if (widget.actions.isNotEmpty)
@@ -738,6 +748,41 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
       _showingOptions = false;
       if (mounted) _scheduleHide();
     }
+  }
+
+  Widget _episodeControl({
+    required String label,
+    required VoidCallback? onPressed,
+    required IconData icon,
+    required bool withAd,
+  }) {
+    if (!withAd) {
+      return IconButton(tooltip: label, onPressed: onPressed, icon: Icon(icon));
+    }
+    return Tooltip(
+      message: '$label con anuncio',
+      child: SizedBox(
+        width: 70,
+        child: TextButton(
+          onPressed: onPressed,
+          style: TextButton.styleFrom(
+            foregroundColor: Colors.white,
+            disabledForegroundColor: Colors.white38,
+            padding: EdgeInsets.zero,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 22),
+              const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('Con anuncio', style: TextStyle(fontSize: 10)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

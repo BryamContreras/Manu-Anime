@@ -66,7 +66,16 @@ void main() {
       await tester.tap(find.byTooltip('Ajustes'));
       await tester.pumpAndSettle();
       final serviceTile = find.widgetWithText(ListTile, 'Servicio de salas');
-      await tester.scrollUntilVisible(serviceTile.hitTestable(), 180);
+      await tester.scrollUntilVisible(
+        serviceTile.hitTestable(),
+        180,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('settings-list')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.pumpAndSettle();
       await tester.tap(serviceTile);
       await tester.pumpAndSettle();

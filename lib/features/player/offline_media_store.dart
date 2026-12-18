@@ -120,7 +120,10 @@ class OfflineMediaStore {
   OfflineMediaStore({
     SharedPreferencesAsync? preferences,
     Future<Directory> Function()? supportDirectory,
+    Future<Directory> Function()? documentsDirectory,
   }) : _preferences = preferences ?? SharedPreferencesAsync(),
+       _documentsDirectory =
+           documentsDirectory ?? getApplicationDocumentsDirectory,
        _supportDirectory = supportDirectory ?? getApplicationSupportDirectory;
 
   static final instance = OfflineMediaStore();
@@ -142,6 +145,7 @@ class OfflineMediaStore {
 
   final SharedPreferencesAsync _preferences;
   final Future<Directory> Function() _supportDirectory;
+  final Future<Directory> Function() _documentsDirectory;
   final _revision = ValueNotifier(0);
   Future<void> _lastWrite = Future<void>.value();
   final _migratedAnimeIds = <int, SavedAnimeIdentity>{};
@@ -150,11 +154,16 @@ class OfflineMediaStore {
 
   int currentAnimeId(int id) => _migratedAnimeIds[id]?.id ?? id;
 
-  Future<Directory> _root() async {
-    final support = await _supportDirectory();
-    return Directory.fromUri(support.uri.resolve('videos/'))
-        .create(recursive: true);
-  }
+  // Resolve the sandbox on each access. Its absolute path can change after
+  // an update or a new signature, even when the files are preserved.
+  Future<Directory> _root() async => defaultTargetPlatform == TargetPlatform.iOS
+      ? Directory.fromUri(
+          (await _documentsDirectory()).uri.resolve('Manu-Anime/'),
+        )
+      : _supportRoot();
+
+  Future<Directory> _supportRoot() async =>
+      Directory.fromUri((await _supportDirectory()).uri.resolve('videos/'));
 
   Future<List<OfflineVideo>> list() async {
     final result = (await _readVideos()).values.toList();
@@ -253,10 +262,34 @@ class OfflineMediaStore {
     if (!_validVideo(video)) {
       throw const OfflineTransferException('Ese video no está disponible.');
     }
-    final root = await _root();
-    return File.fromUri(
-      root.uri.resolve('${video.id}/video.${video.extension}'),
-    );
+    final path = '${video.id}/video.${video.extension}';
+    final file = File.fromUri((await _root()).uri.resolve(path));
+    if (defaultTargetPlatform == TargetPlatform.iOS && !await file.exists()) {
+      final legacy = File.fromUri((await _supportRoot()).uri.resolve(path));
+      if (await legacy.exists()) return legacy;
+    }
+    return file;
+  }
+
+  Future<String?> pathForId(String id) async {
+    if (!RegExp(r'^video-[a-zA-Z0-9]+$').hasMatch(id)) return null;
+    await _lastWrite;
+    final raw = await _preferences.getString('$_prefix$id');
+    if (raw == null) return null;
+    try {
+      final video = OfflineVideo.fromJson(
+        jsonDecode(raw) as Map<String, Object?>,
+      );
+      if (video.id != id || !_validVideo(video)) return null;
+      final file = await fileFor(video);
+      return await file.length() == video.bytes ? file.path : null;
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    } on TypeError {
+      return null;
+    }
   }
 
   Future<File?> artworkFor(OfflineVideo video, {bool episode = false}) async {
@@ -509,7 +542,7 @@ class OfflineMediaStore {
     required TransferProgress onProgress,
   }) async {
     cancellation._check();
-    final root = await _root();
+    final root = await (await _root()).create(recursive: true);
     final directory = await root.createTemp('video-');
     final id = directory.uri.pathSegments.where((part) => part.isNotEmpty).last;
     final partial = File.fromUri(directory.uri.resolve('video.part'));

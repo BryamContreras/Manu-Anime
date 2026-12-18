@@ -14,6 +14,7 @@ import '../account/account_screen.dart';
 import '../appearance/glass_popups.dart';
 import '../rooms/room_client.dart';
 import '../rooms/room_dialogs.dart';
+import 'episode_rewarded_ads.dart';
 import 'episode_server_picker.dart';
 import 'episode_video_source.dart';
 import 'fullscreen_video.dart';
@@ -104,6 +105,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _opening = false;
   bool _autoResume = true;
   bool _autoNextEpisode = true;
+  bool _checkingEpisodeAd = false;
+  bool _loadingEpisodeAd = false;
+  final _episodesAllowedByAds = <int>{};
   int? _completedSelection;
   late bool _startFromBeginningPending = widget.startFromBeginning;
   bool _fullscreen = false;
@@ -171,6 +175,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _fullscreen &&
       _canChangeRoomEpisode &&
       !_changingEpisode &&
+      !_checkingEpisodeAd &&
       !_opening &&
       _pendingServer == null &&
       _roomNotice == null;
@@ -201,9 +206,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   VoidCallback? _episodeButton(int direction) {
     final target = _adjacentEpisode(direction);
+    final choseAd = _needsEpisodeAd(target);
     return !_canChangeEpisode || target == null
         ? null
-        : () => unawaited(_switchEpisode(target));
+        : () => unawaited(_switchEpisode(target, choseAd: choseAd));
   }
 
   ValueChanged<EpisodeVideoSource?>? get _onDownload {
@@ -261,7 +267,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       );
     }
     if (initial != null && initial.isNotEmpty) {
-      await _openManual(initial);
+      await _openManual(initial, catalogEpisode: true);
     }
   }
 
@@ -340,12 +346,83 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  Future<void> _chooseServer(EpisodeVideoSource source) async {
-    if (_opening || _leavingFullscreen || _fullscreen) return;
+  Future<void> _chooseServer(
+    EpisodeVideoSource source, {
+    bool choseAd = false,
+  }) async {
+    if (_opening || _leavingFullscreen || _fullscreen || _checkingEpisodeAd) {
+      return;
+    }
     final selection = ++_selection;
+    if (!await _allowEpisodePlayback(_episodeNumber, choseAd: choseAd) ||
+        !mounted ||
+        selection != _selection) {
+      return;
+    }
     await _startPlayback();
     if (mounted && _fullscreen && selection == _selection) {
       await _playServer(source);
+    }
+  }
+
+  bool _canOfferEpisodeAd(int? episode) =>
+      EpisodeRewardedAds.enabled &&
+      _roomOptions != null &&
+      episode != null &&
+      _room == null &&
+      !_episodesAllowedByAds.contains(episode);
+
+  bool _needsEpisodeAd(int? episode) {
+    if (!_canOfferEpisodeAd(episode)) return false;
+    final account = AccountSession.instance;
+    return account.isGuest || account.profile?.tier == AccountTier.standard;
+  }
+
+  Future<bool> _allowEpisodePlayback(
+    int? episode, {
+    required bool choseAd,
+  }) async {
+    if (episode == null || !_canOfferEpisodeAd(episode)) return true;
+    if (_checkingEpisodeAd) return false;
+    _checkingEpisodeAd = true;
+    final selection = _selection;
+    bool stillCurrent() =>
+        mounted &&
+        _selection == selection &&
+        _room == null &&
+        ModalRoute.of(context)?.isCurrent == true;
+
+    final account = AccountSession.instance;
+    final player = _player;
+    var resumeOnCancel = false;
+    var allowed = false;
+    try {
+      await account.restore();
+      if (!stillCurrent()) return false;
+      if (!_needsEpisodeAd(episode)) return true;
+      if (!choseAd) return false;
+
+      if (player != null && player.state.playing && !player.state.completed) {
+        await player.pause();
+        resumeOnCancel = true;
+      }
+      if (!mounted || !stillCurrent()) return false;
+      setState(() => _loadingEpisodeAd = true);
+      allowed = await EpisodeRewardedAds.present(context);
+      if (!stillCurrent()) return false;
+      if (allowed) _episodesAllowedByAds.add(episode);
+      return allowed;
+    } finally {
+      _checkingEpisodeAd = false;
+      if (mounted && _loadingEpisodeAd) {
+        setState(() => _loadingEpisodeAd = false);
+      }
+      if (!allowed &&
+          resumeOnCancel &&
+          _androidPlaybackVisible &&
+          stillCurrent()) {
+        await player?.play();
+      }
     }
   }
 
@@ -420,6 +497,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _stopPlayback({bool returnHome = false, String? message}) async {
     if (!mounted || _leavingFullscreen) return;
     ++_selection;
+    if (_loadingEpisodeAd) unawaited(EpisodeRewardedAds.cancel());
     _finishStartup(false);
     final wasImmersive = _immersive;
     setState(() {
@@ -541,9 +619,22 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return remaining.firstOrNull;
   }
 
-  Future<void> _openManual(String source) async {
-    if (_opening || _initializing || _leavingFullscreen) return;
+  Future<void> _openManual(
+    String source, {
+    bool catalogEpisode = false,
+    bool choseAd = false,
+  }) async {
+    if (_opening || _initializing || _leavingFullscreen || _checkingEpisodeAd) {
+      return;
+    }
     final selection = ++_selection;
+    if (catalogEpisode &&
+        isRemoteVideo(source) &&
+        (!await _allowEpisodePlayback(_episodeNumber, choseAd: choseAd) ||
+            !mounted ||
+            selection != _selection)) {
+      return;
+    }
     _finishStartup(false);
     setState(() => _pendingServer = null);
     await _startPlayback();
@@ -570,7 +661,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _activeServer = null;
   }
 
-  Future<void> _switchEpisode(int chosen, {bool automatic = false}) async {
+  Future<void> _switchEpisode(
+    int chosen, {
+    bool automatic = false,
+    bool choseAd = false,
+  }) async {
     if (!_canChangeEpisode || chosen < 1 || chosen == _episodeNumber) return;
     final room = _room;
     final options = _roomOptions;
@@ -632,6 +727,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _showMessage('No se encontraron servidores para ese episodio.');
         return;
       }
+      if (!automatic &&
+          !await _allowEpisodePlayback(chosen, choseAd: choseAd)) {
+        return;
+      }
+      if (!stillCurrent()) return;
       await _saveProgress();
       if (!stillCurrent()) return;
       setState(() => _setEpisode(chosen, sources));
@@ -1056,6 +1156,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    if (_loadingEpisodeAd) unawaited(EpisodeRewardedAds.cancel());
     _roomClock?.cancel();
     final room = _room;
     if (room != null) {
@@ -1082,11 +1183,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => EpisodeRewardedAds.enabled
+      ? ListenableBuilder(
+          listenable: AccountSession.instance,
+          builder: (context, _) => _buildScreen(context),
+        )
+      : _buildScreen(context);
+
+  Widget _buildScreen(BuildContext context) {
     final player = _player;
     final controller = _controller;
     final previous = _previous;
     final canResumeFile = previous != null && previous.serverId == null;
+    final playWithAd = _needsEpisodeAd(_episodeNumber);
+    final resumeWithAd =
+        canResumeFile && playWithAd && isRemoteVideo(previous.source);
     return PopScope<void>(
       canPop: !_fullscreen && !(_usesMobilePlayer && _room != null),
       onPopInvokedWithResult: (didPop, _) {
@@ -1123,19 +1234,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       icon: const Icon(Icons.groups_outlined),
                       onPressed: _openRoomPanel,
                     ),
-                  if (!_usesMobilePlayer || _room == null)
+                  if (!_loadingEpisodeAd &&
+                      (!_usesMobilePlayer || _room == null))
                     if (_onDownload case final download?)
                       IconButton(
                         tooltip: 'Descargar episodio',
                         onPressed: () => download(null),
                         icon: const Icon(Icons.download_for_offline_outlined),
                       ),
-                  if (canResumeFile)
+                  if (canResumeFile && !resumeWithAd)
                     IconButton(
                       tooltip: 'Reanudar video anterior',
-                      onPressed: _initializing || _opening
+                      onPressed: _initializing || _opening || _loadingEpisodeAd
                           ? null
-                          : () => _openManual(previous.source),
+                          : () => _openManual(
+                              previous.source,
+                              catalogEpisode: true,
+                            ),
                       icon: const Icon(Icons.history_rounded),
                     ),
                 ],
@@ -1153,9 +1268,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       unresponsiveIds: _latency.unresponsiveIds,
                       measuringLatency: _probeClient != null,
                       loading: _initializing || _loadingSources,
+                      playWithAd: playWithAd,
+                      loadingAd: _loadingEpisodeAd,
+                      onResumeWithAd: resumeWithAd
+                          ? () => _openManual(
+                              previous.source,
+                              catalogEpisode: true,
+                              choseAd: true,
+                            )
+                          : null,
                       error: _lookupError,
                       selectedSourceId: _activeServer?.id ?? previous?.serverId,
-                      onSelect: _chooseServer,
+                      onSelect: (source) =>
+                          _chooseServer(source, choseAd: playWithAd),
                       onRetry: _findSources,
                       onOpenFile: _pickFile,
                       onOpenLink: _pickUrl,
@@ -1192,12 +1317,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
       statusMessage: _playbackStatus,
       hasError: _error != null,
       actions: _playbackActions,
-      canControlPlayback: _canControlRoomPlayback,
+      canControlPlayback: _canControlRoomPlayback && !_loadingEpisodeAd,
       onTogglePlayback: _room == null ? null : _toggleRoomPlayback,
       onSeek: _room == null ? null : _seekTogether,
       showEpisodeNavigation: _hasEpisodeNavigation,
       onPreviousEpisode: _episodeButton(-1),
       onNextEpisode: _episodeButton(1),
+      previousEpisodeWithAd: _needsEpisodeAd(_adjacentEpisode(-1)),
+      nextEpisodeWithAd: _needsEpisodeAd(_adjacentEpisode(1)),
       showOpeningSkip:
           !_openingDismissed &&
           _episodeLabel != null &&
@@ -1285,6 +1412,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   String? get _playbackStatus {
+    if (_loadingEpisodeAd) return 'Preparando anuncio…';
     if (_error != null) return _error;
     if (_pendingServer case final server?) {
       return 'Conectando con ${server.server}…';

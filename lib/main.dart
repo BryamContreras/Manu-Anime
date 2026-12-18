@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'data/anilist_catalog.dart';
@@ -96,6 +97,9 @@ ThemeData _appTheme(ColorScheme colors) => ThemeData(
   pageTransitionsTheme: const PageTransitionsTheme(
     builders: {
       TargetPlatform.android: _ManuRouteTransition(),
+      TargetPlatform.iOS: _ManuRouteTransition(),
+      TargetPlatform.linux: _ManuRouteTransition(),
+      TargetPlatform.macOS: _ManuRouteTransition(),
       TargetPlatform.windows: _ManuRouteTransition(),
     },
   ),
@@ -379,6 +383,21 @@ class _AppShellState extends State<_AppShell> {
   }
 
   Future<void> _resumeRecord(PlaybackRecord record) async {
+    if (record.key.startsWith('offline:')) {
+      final current = await PlaybackStore.instance.read(record.key);
+      if (!mounted) return;
+      if (current == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'El archivo ya no está disponible en este dispositivo.',
+            ),
+          ),
+        );
+        return;
+      }
+      record = current;
+    }
     final episode = record.episode;
     final anime = episode == null
         ? null
@@ -665,8 +684,10 @@ class _AppShellState extends State<_AppShell> {
                 label: 'Descargas',
                 onPressed: () => Navigator.of(context).push<void>(
                   MaterialPageRoute(
-                    builder: (_) =>
-                        DownloadsScreen(loadEpisode: widget.repository.episode),
+                    builder: (_) => DownloadsScreen(
+                      loadEpisode: widget.repository.episode,
+                      onHistoryChanged: _reloadRecent,
+                    ),
                   ),
                 ),
               )
@@ -694,6 +715,14 @@ class _AppShellState extends State<_AppShell> {
     });
   }
 
+  Future<void> _removeFromContinueWatching(PlaybackRecord record) async {
+    try {
+      await PlaybackStore.instance.removeFromContinueWatching(record);
+    } finally {
+      _reloadRecent();
+    }
+  }
+
   void _settings() => Navigator.of(context).push<void>(
     MaterialPageRoute(
       builder: (_) => _SettingsPage(appearance: widget.appearance),
@@ -706,6 +735,7 @@ class _AppShellState extends State<_AppShell> {
       return DownloadsScreen(
         embedded: true,
         loadEpisode: widget.repository.episode,
+        onHistoryChanged: _reloadRecent,
       );
     }
     final section = switch (tab) {
@@ -722,7 +752,8 @@ class _AppShellState extends State<_AppShell> {
       onOpenAnime: _details,
       active: active,
       searchFocusRequest: tab == _Tab.explore ? _focusRequest : 0,
-      homeBanner: tab == _Tab.home
+      homeBanner:
+          tab == _Tab.home && defaultTargetPlatform != TargetPlatform.windows
           ? PremiumVipBanner(
               session: AccountSession.instance,
               onOpenProfile: _openAccount,
@@ -732,6 +763,7 @@ class _AppShellState extends State<_AppShell> {
           ? ContinueWatching(
               recent: _recent,
               onResume: _resume,
+              onRemove: _removeFromContinueWatching,
               loadEpisode: widget.repository.episode,
             )
           : null,
@@ -840,7 +872,7 @@ class _AppShellState extends State<_AppShell> {
             ),
           ),
           child: NavigationBar(
-            height: 60,
+            height: 68,
             backgroundColor: colors.surfaceContainerLow.withValues(
               alpha: colors.brightness == Brightness.dark ? .79 : .83,
             ),
@@ -1125,11 +1157,25 @@ class _SettingsPageState extends State<_SettingsPage> {
   bool? _autoResume;
   bool? _autoNextEpisode;
   bool _saving = false;
+  String _appVersion = const String.fromEnvironment(
+    'FLUTTER_BUILD_NAME',
+    defaultValue: '0.26.0',
+  );
 
   @override
   void initState() {
     super.initState();
     unawaited(_loadPlaybackPreferences());
+    unawaited(_loadAppVersion());
+  }
+
+  Future<void> _loadAppVersion() async {
+    try {
+      final packageInfo = await PackageInfo.fromPlatform();
+      if (mounted) setState(() => _appVersion = packageInfo.version);
+    } catch (_) {
+      // Keep the build name fallback when package metadata is unavailable.
+    }
   }
 
   Future<void> _loadPlaybackPreferences() async {
@@ -1169,70 +1215,184 @@ class _SettingsPageState extends State<_SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final appearance = _SettingsGroup(
+      title: 'Apariencia',
+      icon: Icons.palette_outlined,
+      children: [
+        AppearanceOptions(
+          settings: widget.appearance,
+          onSaveError: _showSaveError,
+        ),
+      ],
+    );
+    final playback = _SettingsGroup(
+      title: 'Reproducción',
+      icon: Icons.play_circle_outline_rounded,
+      children: [
+        SwitchListTile(
+          value: _autoResume ?? true,
+          onChanged: _autoResume == null || _saving
+              ? null
+              : (enabled) => _savePlaybackPreference(
+                  () => _playbackStore.setAutoResumeEnabled(enabled),
+                  () => _autoResume = enabled,
+                ),
+          secondary: const Icon(Icons.restart_alt_rounded),
+          title: const Text('Reanudar automáticamente'),
+          subtitle: const Text(
+            'Retoma el video desde la última posición guardada.',
+          ),
+        ),
+        SwitchListTile(
+          value: _autoNextEpisode ?? true,
+          onChanged: _autoNextEpisode == null || _saving
+              ? null
+              : (enabled) => _savePlaybackPreference(
+                  () => _playbackStore.setAutoNextEpisodeEnabled(enabled),
+                  () => _autoNextEpisode = enabled,
+                ),
+          secondary: const Icon(Icons.skip_next_rounded),
+          title: const Text('Siguiente episodio automático'),
+          subtitle: const Text(
+            'Reproduce el siguiente episodio cuando termina el actual.',
+          ),
+        ),
+      ],
+    );
+    final rooms = _SettingsGroup(
+      title: 'Sala',
+      icon: Icons.groups_outlined,
+      children: [
+        ListTile(
+          leading: const Icon(Icons.link_rounded),
+          title: const Text('Servicio de salas'),
+          subtitle: const Text(
+            'Configura la dirección pública compartida por los participantes.',
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () =>
+              unawaited(RoomServiceSettings.endpoint(context, edit: true)),
+        ),
+      ],
+    );
     return Scaffold(
       appBar: AppBar(title: const Text('Ajustes')),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 700),
-          child: ListView(
-            padding: const EdgeInsets.all(22),
-            children: [
-              AppearanceOptions(
-                settings: widget.appearance,
-                onSaveError: _showSaveError,
-              ),
-              const SizedBox(height: 14),
-              Card(
-                child: SwitchListTile(
-                  value: _autoResume ?? true,
-                  onChanged: _autoResume == null || _saving
-                      ? null
-                      : (enabled) => _savePlaybackPreference(
-                          () => _playbackStore.setAutoResumeEnabled(enabled),
-                          () => _autoResume = enabled,
+      body: SafeArea(
+        top: false,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final useColumns = constraints.maxWidth >= 940;
+            final inset = constraints.maxWidth < 600 ? 10.0 : 24.0;
+            const gap = 12.0;
+            return ListView(
+              key: const ValueKey('settings-list'),
+              padding: EdgeInsets.fromLTRB(inset, 12, inset, 20),
+              children: [
+                if (useColumns)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 5, child: appearance),
+                      const SizedBox(width: gap),
+                      Expanded(
+                        flex: 4,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            playback,
+                            const SizedBox(height: gap),
+                            rooms,
+                          ],
                         ),
-                  secondary: const Icon(Icons.restart_alt_rounded),
-                  title: const Text('Reanudar automáticamente'),
-                  subtitle: const Text(
-                    'Retoma el video desde la última posición guardada.',
+                      ),
+                    ],
+                  )
+                else ...[
+                  appearance,
+                  const SizedBox(height: gap),
+                  playback,
+                  const SizedBox(height: gap),
+                  rooms,
+                ],
+                const SizedBox(height: 18),
+                Center(
+                  child: Text(
+                    'Versi\u00f3n $_appVersion',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              Card(
-                child: SwitchListTile(
-                  value: _autoNextEpisode ?? true,
-                  onChanged: _autoNextEpisode == null || _saving
-                      ? null
-                      : (enabled) => _savePlaybackPreference(
-                          () =>
-                              _playbackStore.setAutoNextEpisodeEnabled(enabled),
-                          () => _autoNextEpisode = enabled,
+                const SizedBox(height: 8),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsGroup extends StatelessWidget {
+  const _SettingsGroup({
+    required this.title,
+    required this.icon,
+    required this.children,
+  });
+
+  final String title;
+  final IconData icon;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Material(
+      color: colors.surfaceContainerLow,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: ListTileTheme(
+        data: const ListTileThemeData(
+          contentPadding: EdgeInsets.symmetric(horizontal: 14),
+          horizontalTitleGap: 12,
+          minTileHeight: 56,
+          minVerticalPadding: 6,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 7),
+              child: Row(
+                children: [
+                  Icon(icon, size: 19, color: colors.primary),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        title,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
                         ),
-                  secondary: const Icon(Icons.skip_next_rounded),
-                  title: const Text('Siguiente episodio automático'),
-                  subtitle: const Text(
-                    'Reproduce el siguiente episodio cuando termina el actual.',
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-              const SizedBox(height: 14),
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.groups_outlined),
-                  title: const Text('Servicio de salas'),
-                  subtitle: const Text(
-                    'Configura la dirección pública compartida por los participantes.',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => unawaited(
-                    RoomServiceSettings.endpoint(context, edit: true),
-                  ),
-                ),
-              ),
+            ),
+            for (final (index, child) in children.indexed) ...[
+              if (index > 0)
+                const Divider(height: 1, indent: 14, endIndent: 14),
+              child,
             ],
-          ),
+          ],
         ),
       ),
     );

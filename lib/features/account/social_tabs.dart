@@ -7,6 +7,17 @@ import 'account_avatar.dart';
 import 'account_session.dart';
 import 'friends_client.dart';
 
+EdgeInsets accountContentPadding(BuildContext context) {
+  final gutters = MediaQuery.sizeOf(context).width >= 720 ? 20.0 : 12.0;
+  final safe = MediaQuery.paddingOf(context);
+  return EdgeInsets.fromLTRB(
+    gutters + safe.left,
+    12,
+    gutters + safe.right,
+    16 + safe.bottom,
+  );
+}
+
 class SocialAccessRequired extends StatelessWidget {
   const SocialAccessRequired({
     required this.restoring,
@@ -18,31 +29,35 @@ class SocialAccessRequired extends StatelessWidget {
   final VoidCallback openProfile;
 
   @override
-  Widget build(BuildContext context) => Center(
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: accountContentPadding(context),
     child: restoring
-        ? const CircularProgressIndicator(semanticsLabel: 'Cargando la cuenta')
-        : Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.group_outlined,
-                  size: 36,
-                  color: Theme.of(context).colorScheme.primary,
+        ? const LinearProgressIndicator(semanticsLabel: 'Cargando la cuenta')
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.group_outlined,
+                size: 28,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Inicia sesión para agregar amigos y ver tus solicitudes.',
+                    ),
+                    const SizedBox(height: 6),
+                    FilledButton(
+                      onPressed: openProfile,
+                      child: const Text('Ir a Perfil'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Inicia sesión para agregar amigos y ver tus solicitudes.',
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: openProfile,
-                  child: const Text('Ir a Perfil'),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
   );
 }
@@ -191,7 +206,11 @@ class _FriendsTabState extends State<FriendsTab> {
             child: Card(
               margin: EdgeInsets.zero,
               child: ListTile(
-                leading: AccountAvatar(profile: friend.profile),
+                dense: true,
+                minTileHeight: 54,
+                minVerticalPadding: 6,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                leading: AccountAvatar(profile: friend.profile, radius: 18),
                 title: _AccountName(profile: friend.profile),
                 subtitle: _Presence(presence: friend.presence),
                 trailing: _joiningFriend == friend.profile.id
@@ -206,7 +225,7 @@ class _FriendsTabState extends State<FriendsTab> {
               ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
         ],
       ];
     },
@@ -300,7 +319,7 @@ class _FriendRequestsTabState extends State<FriendRequestsTab> {
       return [
         if (incoming.isNotEmpty) ...[
           Text('Recibidas', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           for (final person in incoming) ...[
             _RequestTile(
               profile: person,
@@ -324,13 +343,13 @@ class _FriendRequestsTabState extends State<FriendRequestsTab> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
           ],
-          if (outgoing.isNotEmpty) const SizedBox(height: 14),
+          if (outgoing.isNotEmpty) const SizedBox(height: 10),
         ],
         if (outgoing.isNotEmpty) ...[
           Text('Enviadas', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           for (final person in outgoing) ...[
             _RequestTile(
               profile: person,
@@ -346,7 +365,7 @@ class _FriendRequestsTabState extends State<FriendRequestsTab> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
           ],
         ],
       ];
@@ -464,43 +483,37 @@ class _SocialListState<T> extends State<_SocialList<T>>
   }
 
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.topCenter,
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 680),
-      child: RefreshIndicator(
-        onRefresh: _reload,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-          physics: const AlwaysScrollableScrollPhysics(),
+  Widget build(BuildContext context) => RefreshIndicator(
+    onRefresh: _reload,
+    child: ListView(
+      padding: accountContentPadding(context),
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: widget.header ?? const SizedBox.shrink(),
-                  ),
-                ),
-                IconButton(
-                  onPressed: _loading ? null : () => unawaited(_reload()),
-                  tooltip: widget.refreshLabel,
-                  icon: const Icon(Icons.refresh_rounded),
-                ),
-              ],
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: widget.header ?? const SizedBox.shrink(),
+              ),
             ),
-            const SizedBox(height: 12),
-            if (_loading) ...[
-              const LinearProgressIndicator(semanticsLabel: 'Actualizando'),
-              const SizedBox(height: 12),
-            ],
-            if (_error case final message?)
-              _SocialError(message: message, retry: _reload)
-            else if (_data case final data?)
-              ...widget.items(context, data, _reloadAfterChange),
+            IconButton(
+              onPressed: _loading ? null : () => unawaited(_reload()),
+              tooltip: widget.refreshLabel,
+              icon: const Icon(Icons.refresh_rounded),
+            ),
           ],
         ),
-      ),
+        const SizedBox(height: 6),
+        if (_loading) ...[
+          const LinearProgressIndicator(semanticsLabel: 'Actualizando'),
+          const SizedBox(height: 6),
+        ],
+        if (_error case final message?)
+          _SocialError(message: message, retry: _reload)
+        else if (_data case final data?)
+          ...widget.items(context, data, _reloadAfterChange),
+      ],
     ),
   );
 }
@@ -716,32 +729,46 @@ class _RequestTile extends StatelessWidget {
   final List<Widget> actions;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: EdgeInsets.zero,
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+  Widget build(BuildContext context) {
+    final identity = Row(
+      children: [
+        AccountAvatar(profile: profile, radius: 18),
+        const SizedBox(width: 10),
+        Expanded(child: _AccountName(profile: profile)),
+      ],
+    );
+    final buttons = Wrap(
+      alignment: WrapAlignment.end,
+      spacing: 6,
+      children: actions,
+    );
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: LayoutBuilder(
+          builder: (context, constraints) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AccountAvatar(profile: profile),
-              const SizedBox(width: 12),
-              Expanded(child: _AccountName(profile: profile)),
+              if (constraints.maxWidth >= 460)
+                Row(
+                  children: [
+                    Expanded(child: identity),
+                    const SizedBox(width: 12),
+                    Expanded(child: buttons),
+                  ],
+                )
+              else ...[
+                identity,
+                buttons,
+              ],
+              if (pending) const LinearProgressIndicator(),
             ],
           ),
-          const SizedBox(height: 4),
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 6,
-            runSpacing: 4,
-            children: actions,
-          ),
-          if (pending) const LinearProgressIndicator(),
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _AccountName extends StatelessWidget {
@@ -810,13 +837,12 @@ class _SocialEmpty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 12),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Row(
       children: [
-        Icon(icon, size: 34, color: Theme.of(context).colorScheme.primary),
-        const SizedBox(height: 10),
-        Text(text, textAlign: TextAlign.center),
+        Icon(icon, size: 28, color: Theme.of(context).colorScheme.primary),
+        const SizedBox(width: 12),
+        Expanded(child: Text(text)),
       ],
     ),
   );

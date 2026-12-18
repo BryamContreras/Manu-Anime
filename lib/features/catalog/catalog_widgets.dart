@@ -123,15 +123,12 @@ class CatalogPosterCard extends StatelessWidget {
   }
 
   static double shelfWidth(double availableWidth) {
-    final columns =
-        (availableWidth / (exploreMaxCrossAxisExtent + exploreCrossAxisSpacing))
-            .ceil()
-            .clamp(1, double.infinity);
-    final exploreWidth =
-        (availableWidth - (columns - 1) * exploreCrossAxisSpacing) / columns;
-    return ((exploreWidth + exploreMaxCrossAxisExtent) / 2)
-        .clamp(1, availableWidth.clamp(1, exploreMaxCrossAxisExtent))
-        .toDouble();
+    final preferred = switch (availableWidth) {
+      < 430 => 152.0,
+      < 800 => 166.0,
+      _ => 178.0,
+    };
+    return availableWidth.clamp(1, preferred).toDouble();
   }
 
   @override

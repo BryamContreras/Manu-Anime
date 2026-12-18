@@ -20,39 +20,42 @@ class PremiumVipBanner extends StatelessWidget {
     listenable: session,
     builder: (context, _) {
       final profile = session.profile;
-      if (session.status != AccountStatus.signedIn ||
-          profile == null ||
-          profile.tier != AccountTier.standard) {
+      final String dismissalKey;
+      if (session.isGuest) {
+        dismissalKey = 'manu.home.guestVipBanner.v1.dismissed';
+      } else if (session.status == AccountStatus.signedIn &&
+          profile != null &&
+          profile.tier == AccountTier.standard) {
+        dismissalKey = 'manu.home.vipBanner.v1.${profile.id}';
+      } else {
         return const SizedBox.shrink();
       }
-      return _StandardVipBanner(
-        key: ValueKey(profile.id),
-        profileId: profile.id,
+      return _DismissibleVipBanner(
+        key: ValueKey(dismissalKey),
+        dismissalKey: dismissalKey,
         onOpenProfile: onOpenProfile,
       );
     },
   );
 }
 
-class _StandardVipBanner extends StatefulWidget {
-  const _StandardVipBanner({
-    required this.profileId,
+class _DismissibleVipBanner extends StatefulWidget {
+  const _DismissibleVipBanner({
+    required this.dismissalKey,
     required this.onOpenProfile,
     super.key,
   });
 
-  final String profileId;
+  final String dismissalKey;
   final VoidCallback onOpenProfile;
 
   @override
-  State<_StandardVipBanner> createState() => _StandardVipBannerState();
+  State<_DismissibleVipBanner> createState() => _DismissibleVipBannerState();
 }
 
-class _StandardVipBannerState extends State<_StandardVipBanner> {
+class _DismissibleVipBannerState extends State<_DismissibleVipBanner> {
   final _preferences = SharedPreferencesAsync();
   bool? _dismissed;
-
-  String get _dismissalKey => 'manu.home.vipBanner.v1.${widget.profileId}';
 
   @override
   void initState() {
@@ -63,7 +66,7 @@ class _StandardVipBannerState extends State<_StandardVipBanner> {
   Future<void> _readDismissal() async {
     var dismissed = false;
     try {
-      dismissed = await _preferences.getBool(_dismissalKey) ?? false;
+      dismissed = await _preferences.getBool(widget.dismissalKey) ?? false;
     } on Exception {
       // If local storage is unavailable, the card can still be dismissed.
     }
@@ -73,7 +76,7 @@ class _StandardVipBannerState extends State<_StandardVipBanner> {
   Future<void> _dismiss() async {
     setState(() => _dismissed = true);
     try {
-      await _preferences.setBool(_dismissalKey, true);
+      await _preferences.setBool(widget.dismissalKey, true);
     } on Exception {
       // The card remains dismissed for this visit.
     }

@@ -26,86 +26,118 @@ class AppearanceOptions extends StatelessWidget {
   }
 
   @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(0, 5, 0, 12),
+    child: ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _AppearanceOption(
+            label: 'Tema',
+            inlineWidth: 330,
+            control: SegmentedButton<Brightness>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: Brightness.light,
+                  icon: Icon(Icons.light_mode_outlined),
+                  label: Text('Claro'),
+                ),
+                ButtonSegment(
+                  value: Brightness.dark,
+                  icon: Icon(Icons.dark_mode_outlined),
+                  label: Text('Oscuro'),
+                ),
+              ],
+              expandedInsets: EdgeInsets.zero,
+              selected: {settings.brightness},
+              onSelectionChanged: (selection) => unawaited(
+                _save(context, () => settings.setBrightness(selection.single)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          _AppearanceOption(
+            label: 'Color de acento',
+            inlineWidth: 520,
+            control: LayoutBuilder(
+              builder: (context, constraints) {
+                const columns = 6;
+                const spacing = 2.0;
+                final cellWidth =
+                    (constraints.maxWidth - spacing * (columns - 1)) / columns;
+                final swatchSize = cellWidth < 48 ? cellWidth : 48.0;
+                return GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    crossAxisSpacing: spacing,
+                    mainAxisExtent: 52,
+                  ),
+                  itemCount: AccentColor.values.length,
+                  itemBuilder: (context, index) {
+                    final color = AccentColor.values[index];
+                    return Center(
+                      child: _AccentSwatch(
+                        color: color,
+                        size: swatchSize,
+                        selected: color == settings.accent,
+                        onPressed: () {
+                          if (color != settings.accent) {
+                            unawaited(
+                              _save(context, () => settings.setAccent(color)),
+                            );
+                          }
+                        },
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _AppearanceOption extends StatelessWidget {
+  const _AppearanceOption({
+    required this.label,
+    required this.inlineWidth,
+    required this.control,
+  });
+
+  final String label;
+  final double inlineWidth;
+  final Widget control;
+
+  @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: ListenableBuilder(
-          listenable: settings,
-          builder: (context, _) => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Apariencia', style: text.titleLarge),
-              const SizedBox(height: 16),
-              Text('Tema', style: text.titleSmall),
-              const SizedBox(height: 7),
-              SegmentedButton<Brightness>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(
-                    value: Brightness.light,
-                    icon: Icon(Icons.light_mode_outlined),
-                    label: Text('Claro'),
-                  ),
-                  ButtonSegment(
-                    value: Brightness.dark,
-                    icon: Icon(Icons.dark_mode_outlined),
-                    label: Text('Oscuro'),
-                  ),
-                ],
-                selected: {settings.brightness},
-                onSelectionChanged: (selection) => unawaited(
-                  _save(
-                    context,
-                    () => settings.setBrightness(selection.single),
+    final text = Text(label, style: Theme.of(context).textTheme.titleSmall);
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    return LayoutBuilder(
+      builder: (context, constraints) =>
+          constraints.maxWidth >= inlineWidth * scale
+          ? Row(
+              children: [
+                text,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: control,
                   ),
                 ),
-              ),
-              const SizedBox(height: 18),
-              Text('Color de acento', style: text.titleSmall),
-              const SizedBox(height: 7),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  const spacing = 8.0;
-                  const compactColumns = 3;
-                  final count = AccentColor.values.length;
-                  double widthFor(int columns) =>
-                      _AccentSwatch.size * columns + spacing * (columns - 1);
-                  return ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: constraints.maxWidth >= widthFor(count)
-                          ? widthFor(count)
-                          : widthFor(compactColumns),
-                    ),
-                    child: Wrap(
-                      spacing: spacing,
-                      runSpacing: spacing,
-                      children: [
-                        for (final color in AccentColor.values)
-                          _AccentSwatch(
-                            color: color,
-                            selected: color == settings.accent,
-                            onPressed: () {
-                              if (color != settings.accent) {
-                                unawaited(
-                                  _save(
-                                    context,
-                                    () => settings.setAccent(color),
-                                  ),
-                                );
-                              }
-                            },
-                          ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [text, const SizedBox(height: 4), control],
+            ),
     );
   }
 }
@@ -115,13 +147,13 @@ class _AccentSwatch extends StatelessWidget {
     required this.color,
     required this.selected,
     required this.onPressed,
+    required this.size,
   });
-
-  static const size = 56.0;
 
   final AccentColor color;
   final bool selected;
   final VoidCallback onPressed;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -130,9 +162,10 @@ class _AccentSwatch extends StatelessWidget {
       tooltip: color.label,
       isSelected: selected,
       onPressed: onPressed,
+      constraints: BoxConstraints.tightFor(width: size, height: size),
       style:
           IconButton.styleFrom(
-            fixedSize: const Size.square(size),
+            fixedSize: Size.square(size),
             padding: EdgeInsets.zero,
             shape: const CircleBorder(),
           ).copyWith(
@@ -146,8 +179,8 @@ class _AccentSwatch extends StatelessWidget {
             }),
           ),
       icon: Container(
-        width: 46,
-        height: 46,
+        width: size - 8,
+        height: size - 8,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: color.swatch,
