@@ -4,6 +4,16 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val releaseKeystore = providers.environmentVariable("MANU_ANDROID_KEYSTORE_PATH").orNull
+val releaseStorePassword = providers.environmentVariable("MANU_ANDROID_STORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("MANU_ANDROID_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("MANU_ANDROID_KEY_PASSWORD").orNull
+val signingValues = listOf(releaseKeystore, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+val useReleaseKey = signingValues.any { !it.isNullOrBlank() }
+require(!useReleaseKey || signingValues.none { it.isNullOrBlank() }) {
+    "Set all four MANU_ANDROID signing variables to sign with the release key."
+}
+
 android {
     namespace = "app.manuanime.manu_anime"
     compileSdk = flutter.compileSdkVersion
@@ -44,11 +54,20 @@ android {
         }
     }
 
+    signingConfigs {
+        if (useReleaseKey) {
+            create("distribution") {
+                storeFile = file(requireNotNull(releaseKeystore))
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (useReleaseKey) "distribution" else "debug")
         }
     }
 }

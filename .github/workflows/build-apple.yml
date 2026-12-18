@@ -36,7 +36,7 @@ jobs:
         env:
           GAME_ID: ${{ vars.UNITY_ADS_IOS_GAME_ID || '800542990' }}
           PLACEMENT: ${{ vars.UNITY_ADS_IOS_REWARDED_PLACEMENT_ID || 'Manu_Anime_IOS' }}
-          TEST_MODE: ${{ vars.UNITY_ADS_TEST_MODE || 'true' }}
+          TEST_MODE: ${{ vars.UNITY_ADS_IOS_TEST_MODE || vars.UNITY_ADS_TEST_MODE || 'true' }}
         run: |
           if [[ ! "$GAME_ID" =~ ^[0-9]+$ || -z "$PLACEMENT" ]]; then
             echo '::error::Comprueba el Game ID numérico de iOS y su Placement ID de Rewarded.'

@@ -131,7 +131,7 @@ flutter build ios --release --no-codesign \
   --dart-define=UNITY_ADS_TEST_MODE=true
 ```
 
-Las variables de compilación se configuran en **Settings → Secrets and variables → Actions → Variables** o localmente mediante `--dart-define=NOMBRE=valor`. Los valores se incluyen en el binario. No introduzcas credenciales, API keys ni enlaces privados. `UNITY_ADS_TEST_MODE` vale `true` por defecto en ambas plataformas móviles.
+Las variables de compilación se configuran en **Settings → Secrets and variables → Actions → Variables** o localmente mediante `--dart-define=NOMBRE=valor`. Los valores se incluyen en el binario. No introduzcas credenciales, API keys ni enlaces privados. En Actions, `UNITY_ADS_ANDROID_TEST_MODE` y `UNITY_ADS_IOS_TEST_MODE` permiten elegir el modo por plataforma y prevalecen sobre `UNITY_ADS_TEST_MODE`. El modo predeterminado en ambas plataformas es de prueba.
 
 ### Compilación local de Android
 
@@ -146,7 +146,9 @@ flutter build apk --release --target-platform android-arm,android-arm64 `
   --dart-define=UNITY_ADS_TEST_MODE=true
 ```
 
-Las compilaciones locales de Android sin ambos identificadores tienen desactivados los anuncios. Antes de usar `UNITY_ADS_TEST_MODE=false`, confirma con Unity que la ubicación sea compatible con el SDK directo y que admita el canal de distribución elegido. El APK público necesita una firma de producción. [Integración y ubicaciones de Unity Ads](https://docs.unity.com/en-us/grow/ads/mediation/unity-ads-in-mediation) · [Estado de Waterfall](https://docs.unity.com/en-us/grow/dashboard/waterfalls)
+Las compilaciones locales de Android sin ambos identificadores tienen desactivados los anuncios. Antes de usar `UNITY_ADS_TEST_MODE=false`, confirma con Unity que la ubicación sea compatible con el SDK directo y que admita el canal de distribución elegido. [Integración y ubicaciones de Unity Ads](https://docs.unity.com/en-us/grow/ads/mediation/unity-ads-in-mediation) · [Estado de Waterfall](https://docs.unity.com/en-us/grow/dashboard/waterfalls)
+
+Para firmar los APK con una clave de distribución estable, configura los cuatro secretos de Actions. `MANU_ANDROID_KEYSTORE_BASE64` contiene el archivo del almacén de claves codificado en base64. Los demás son `MANU_ANDROID_STORE_PASSWORD`, `MANU_ANDROID_KEY_ALIAS` y `MANU_ANDROID_KEY_PASSWORD`. En compilaciones locales usa esas tres variables de entorno y `MANU_ANDROID_KEYSTORE_PATH` con la ruta al archivo. Sin estas opciones, los APK se firman con la clave de depuración. Conserva una copia privada de la clave de distribución para firmar las siguientes versiones. [Firma de aplicaciones Android](https://developer.android.com/studio/publish/app-signing).
 
 Cuando hay publicidad habilitada, se ofrece a invitados y cuentas Estándar al elegir un servidor. Completar un anuncio habilita ese episodio durante la visita al reproductor. Si el servicio no entrega un anuncio, la reproducción continúa. Las cuentas Premium, las salas, las descargas y el avance automático quedan fuera de este flujo.
 

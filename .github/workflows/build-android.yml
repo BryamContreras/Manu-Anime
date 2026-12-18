@@ -2,6 +2,15 @@ name: Compilar APK de Android
 
 on:
   workflow_call:
+    secrets:
+      MANU_ANDROID_KEYSTORE_BASE64:
+        required: false
+      MANU_ANDROID_STORE_PASSWORD:
+        required: false
+      MANU_ANDROID_KEY_ALIAS:
+        required: false
+      MANU_ANDROID_KEY_PASSWORD:
+        required: false
 
 permissions:
   contents: read
@@ -50,8 +59,25 @@ jobs:
         env:
           GAME_ID: ${{ vars.UNITY_ADS_ANDROID_GAME_ID || '800542845' }}
           PLACEMENT: ${{ vars.UNITY_ADS_ANDROID_REWARDED_PLACEMENT_ID || 'Manu_Anime_Android' }}
-          TEST_MODE: ${{ vars.UNITY_ADS_TEST_MODE || 'true' }}
+          TEST_MODE: ${{ vars.UNITY_ADS_ANDROID_TEST_MODE || vars.UNITY_ADS_TEST_MODE || 'true' }}
+          MANU_ANDROID_KEYSTORE_BASE64: ${{ secrets.MANU_ANDROID_KEYSTORE_BASE64 }}
+          MANU_ANDROID_STORE_PASSWORD: ${{ secrets.MANU_ANDROID_STORE_PASSWORD }}
+          MANU_ANDROID_KEY_ALIAS: ${{ secrets.MANU_ANDROID_KEY_ALIAS }}
+          MANU_ANDROID_KEY_PASSWORD: ${{ secrets.MANU_ANDROID_KEY_PASSWORD }}
         run: |
+          if [[ -n "$MANU_ANDROID_KEYSTORE_BASE64$MANU_ANDROID_STORE_PASSWORD$MANU_ANDROID_KEY_ALIAS$MANU_ANDROID_KEY_PASSWORD" ]]; then
+            if [[ -z "$MANU_ANDROID_KEYSTORE_BASE64" || -z "$MANU_ANDROID_STORE_PASSWORD" ||
+                  -z "$MANU_ANDROID_KEY_ALIAS" || -z "$MANU_ANDROID_KEY_PASSWORD" ]]; then
+              echo '::error::La configuración de firma Android está incompleta.'
+              exit 1
+            fi
+            key_dir=$(mktemp -d "$RUNNER_TEMP/manu-signing.XXXXXXXX")
+            export MANU_ANDROID_KEYSTORE_PATH="$key_dir/distribution.jks"
+            trap 'rm -f -- "$MANU_ANDROID_KEYSTORE_PATH"; rmdir -- "$key_dir"' EXIT
+            printf '%s' "$MANU_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$MANU_ANDROID_KEYSTORE_PATH"
+          fi
+          unset MANU_ANDROID_KEYSTORE_BASE64
+
           version=$(awk '/^version: / { sub(/\+.*/, "", $2); print $2; exit }' pubspec.yaml)
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"

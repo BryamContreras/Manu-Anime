@@ -11,6 +11,11 @@ permissions:
 jobs:
   android:
     uses: ./.github/workflows/build-android.yml
+    secrets:
+      MANU_ANDROID_KEYSTORE_BASE64: ${{ secrets.MANU_ANDROID_KEYSTORE_BASE64 }}
+      MANU_ANDROID_STORE_PASSWORD: ${{ secrets.MANU_ANDROID_STORE_PASSWORD }}
+      MANU_ANDROID_KEY_ALIAS: ${{ secrets.MANU_ANDROID_KEY_ALIAS }}
+      MANU_ANDROID_KEY_PASSWORD: ${{ secrets.MANU_ANDROID_KEY_PASSWORD }}
 
   windows:
     uses: ./.github/workflows/build-windows.yml
