@@ -61,10 +61,10 @@ jobs:
         run: |
           docker run --rm -v "$PWD/build/linux-artifacts:/packages:ro" \
             -v "$PWD/.github/scripts:/scripts:ro" registry.fedoraproject.org/fedora:44 bash -ec '
-              dnf -y install /packages/*.rpm xorg-x11-server-Xvfb xwininfo mesa-dri-drivers mesa-libGL dbus-daemon gnome-keyring /usr/bin/secret-tool /usr/bin/gdbus
-              Xvfb :99 -screen 0 1366x768x24 -nolisten tcp &
-              sleep 2
-              DISPLAY=:99 bash /scripts/smoke-linux.sh /usr/bin/manu-anime
+              dnf -y install /packages/*.rpm xorg-x11-server-Xvfb xwininfo mesa-dri-drivers mesa-libGL dbus-daemon gnome-keyring /usr/bin/secret-tool /usr/bin/gdbus /usr/bin/setpriv
+              cd /tmp
+              setpriv --reuid=nobody --regid=65534 --clear-groups --no-new-privs \
+                bash /scripts/smoke-linux.sh /usr/bin/manu-anime
             '
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

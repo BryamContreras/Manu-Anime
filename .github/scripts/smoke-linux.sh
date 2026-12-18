@@ -9,6 +9,13 @@ if [[ ${2:-} != --session ]]; then
   export XDG_RUNTIME_DIR="$home/run"
   unset GNOME_KEYRING_CONTROL
   mkdir -m 700 "$XDG_RUNTIME_DIR"
+  if [[ -z ${DISPLAY:-} ]]; then
+    export DISPLAY=:99
+    Xvfb "$DISPLAY" -screen 0 1366x768x24 -nolisten tcp &
+    display_pid=$!
+    trap 'kill "$display_pid" 2>/dev/null || true; rm -rf -- "$home"' EXIT
+    sleep 2
+  fi
   dbus-run-session -- bash "$0" "$1" --session
   exit
 fi
