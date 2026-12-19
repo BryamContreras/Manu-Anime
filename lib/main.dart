@@ -1282,7 +1282,7 @@ class _SettingsPageState extends State<_SettingsPage> {
   bool _checkingForUpdates = false;
   String _appVersion = const String.fromEnvironment(
     'FLUTTER_BUILD_NAME',
-    defaultValue: '0.26.0',
+    defaultValue: '0.26.1',
   );
 
   @override
