@@ -6,6 +6,7 @@ import 'package:manu_anime/data/catalog.dart';
 import 'package:manu_anime/data/episode_sources.dart';
 import 'package:manu_anime/features/appearance/appearance_settings.dart';
 import 'package:manu_anime/features/catalog/catalog_page.dart';
+import 'package:manu_anime/features/updates/app_update_service.dart';
 import 'package:manu_anime/main.dart';
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -110,7 +111,11 @@ void main() {
     addTearDown(appearance.dispose);
     Future<void> startApp(AppearanceSettings settings) async {
       await tester.pumpWidget(
-        ManuAnimeApp(repository: _EmptyCatalog(), appearance: settings),
+        ManuAnimeApp(
+          repository: _EmptyCatalog(),
+          appearance: settings,
+          updates: _currentUpdates(),
+        ),
       );
       await tester.pumpAndSettle();
     }
@@ -135,6 +140,10 @@ void main() {
     expect(playbackOrigin.dx, greaterThan(570));
     expect(playbackOrigin.dy, closeTo(appearanceOrigin.dy, .5));
     expect(tester.getTopLeft(roomTitle).dx, closeTo(playbackOrigin.dx, .5));
+
+    await tester.tap(find.text('Buscar actualizaciones'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ya tienes la versión más reciente.'), findsOneWidget);
 
     final autoplay = find.widgetWithText(
       SwitchListTile,
@@ -250,7 +259,11 @@ void main() {
     final appearance = await AppearanceSettings.load();
     addTearDown(appearance.dispose);
     await tester.pumpWidget(
-      ManuAnimeApp(repository: _EmptyCatalog(), appearance: appearance),
+      ManuAnimeApp(
+        repository: _EmptyCatalog(),
+        appearance: appearance,
+        updates: _currentUpdates(),
+      ),
     );
     await tester.pumpAndSettle();
     final nav = find.byType(NavigationBar);
@@ -301,6 +314,11 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }
+
+AppUpdateService _currentUpdates() => AppUpdateService(
+  installedVersion: () async => '1.0.0',
+  latestReleaseTag: () async => 'v1.0.0',
+);
 
 class _EmptyCatalog extends Fake implements CatalogRepository {
   static const _empty = CatalogPage<Anime>(

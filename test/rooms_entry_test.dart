@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:manu_anime/data/catalog.dart';
 import 'package:manu_anime/features/appearance/appearance_settings.dart';
 import 'package:manu_anime/features/rooms/room_client.dart';
+import 'package:manu_anime/features/updates/app_update_service.dart';
 import 'package:manu_anime/main.dart';
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -29,7 +30,14 @@ void main() {
       final appearance = await AppearanceSettings.load();
       addTearDown(appearance.dispose);
       await tester.pumpWidget(
-        ManuAnimeApp(repository: _RoomsCatalog(), appearance: appearance),
+        ManuAnimeApp(
+          repository: _RoomsCatalog(),
+          appearance: appearance,
+          updates: AppUpdateService(
+            installedVersion: () async => '1.0.0',
+            latestReleaseTag: () async => 'v1.0.0',
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       expect(find.text('Servicio de salas'), findsNothing);

@@ -37,6 +37,8 @@ import 'features/player/saved_anime_identity.dart';
 import 'features/rooms/room_client.dart';
 import 'features/rooms/room_dialogs.dart';
 import 'features/rooms/room_service_settings.dart';
+import 'features/updates/app_update_prompt.dart';
+import 'features/updates/app_update_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,15 +56,24 @@ class ManuAnimeApp extends StatelessWidget {
     super.key,
     required this.repository,
     required this.appearance,
+    this.updates,
   });
 
   final CatalogRepository repository;
   final AppearanceSettings appearance;
+  final AppUpdateService? updates;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: appearance,
-    child: _AppShell(repository: repository, appearance: appearance),
+    child: AppUpdatePrompt(
+      service: updates,
+      builder: (context, checkForUpdates) => _AppShell(
+        repository: repository,
+        appearance: appearance,
+        checkForUpdates: checkForUpdates,
+      ),
+    ),
     builder: (context, home) => MaterialApp(
       title: 'Manu Anime',
       debugShowCheckedModeBanner: false,
@@ -188,10 +199,15 @@ enum _Tab {
 final _navigationBlur = ImageFilter.blur(sigmaX: 14, sigmaY: 14);
 
 class _AppShell extends StatefulWidget {
-  const _AppShell({required this.repository, required this.appearance});
+  const _AppShell({
+    required this.repository,
+    required this.appearance,
+    required this.checkForUpdates,
+  });
 
   final CatalogRepository repository;
   final AppearanceSettings appearance;
+  final Future<void> Function() checkForUpdates;
 
   @override
   State<_AppShell> createState() => _AppShellState();
@@ -804,7 +820,10 @@ class _AppShellState extends State<_AppShell> {
 
   void _settings() => Navigator.of(context).push<void>(
     MaterialPageRoute(
-      builder: (_) => _SettingsPage(appearance: widget.appearance),
+      builder: (_) => _SettingsPage(
+        appearance: widget.appearance,
+        checkForUpdates: widget.checkForUpdates,
+      ),
     ),
   );
 
@@ -1243,9 +1262,13 @@ class _SidebarItem extends StatelessWidget {
 }
 
 class _SettingsPage extends StatefulWidget {
-  const _SettingsPage({required this.appearance});
+  const _SettingsPage({
+    required this.appearance,
+    required this.checkForUpdates,
+  });
 
   final AppearanceSettings appearance;
+  final Future<void> Function() checkForUpdates;
 
   @override
   State<_SettingsPage> createState() => _SettingsPageState();
@@ -1256,6 +1279,7 @@ class _SettingsPageState extends State<_SettingsPage> {
   bool? _autoResume;
   bool? _autoNextEpisode;
   bool _saving = false;
+  bool _checkingForUpdates = false;
   String _appVersion = const String.fromEnvironment(
     'FLUTTER_BUILD_NAME',
     defaultValue: '0.26.0',
@@ -1311,6 +1335,15 @@ class _SettingsPageState extends State<_SettingsPage> {
   void _showSaveError() => ScaffoldMessenger.of(context).showSnackBar(
     const SnackBar(content: Text('No se pudo acceder a la preferencia.')),
   );
+
+  Future<void> _checkForUpdates() async {
+    setState(() => _checkingForUpdates = true);
+    try {
+      await widget.checkForUpdates();
+    } finally {
+      if (mounted) setState(() => _checkingForUpdates = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1374,6 +1407,25 @@ class _SettingsPageState extends State<_SettingsPage> {
         ),
       ],
     );
+    final updates = _SettingsGroup(
+      title: 'Actualizaciones',
+      icon: Icons.system_update_alt_rounded,
+      children: [
+        ListTile(
+          title: const Text('Buscar actualizaciones'),
+          subtitle: const Text(
+            'Comprueba si hay una nueva versión de Manu Anime.',
+          ),
+          trailing: _checkingForUpdates
+              ? const SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.chevron_right_rounded),
+          onTap: _checkingForUpdates ? null : _checkForUpdates,
+        ),
+      ],
+    );
     return Scaffold(
       appBar: AppBar(title: const Text('Ajustes')),
       body: SafeArea(
@@ -1401,6 +1453,8 @@ class _SettingsPageState extends State<_SettingsPage> {
                             playback,
                             const SizedBox(height: gap),
                             rooms,
+                            const SizedBox(height: gap),
+                            updates,
                           ],
                         ),
                       ),
@@ -1412,6 +1466,8 @@ class _SettingsPageState extends State<_SettingsPage> {
                   playback,
                   const SizedBox(height: gap),
                   rooms,
+                  const SizedBox(height: gap),
+                  updates,
                 ],
                 const SizedBox(height: 18),
                 Center(
