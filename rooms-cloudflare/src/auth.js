@@ -76,6 +76,14 @@ function googleAvatar(value) {
   }
 }
 
+function verifiedGoogleEmail(payload) {
+  if (payload.email_verified !== true || typeof payload.email !== 'string') return null;
+  const email = payload.email.trim();
+  return email.length <= 254 && /^[^@\s\p{C}]+@[^@\s\p{C}]+\.[^@\s\p{C}]+$/u.test(email)
+    ? email
+    : null;
+}
+
 export function profileFor(row, origin) {
   return {
     id: row.id,
@@ -160,7 +168,7 @@ async function start(request, env, origin) {
   const url = new URL(authorizationEndpoint);
   url.search = new URLSearchParams({
     response_type: 'code', client_id: env.GOOGLE_CLIENT_ID, redirect_uri: origin + callbackPath,
-    scope: 'openid profile', state, nonce, code_challenge: challenge,
+    scope: 'openid profile email', state, nonce, code_challenge: challenge,
     code_challenge_method: 'S256', prompt: 'select_account',
   }).toString();
   return response({ attemptId: id, pollToken, authorizationUrl: url.href, expiresInSeconds: loginTime / 1000 });
@@ -214,12 +222,13 @@ async function googleCallback(url, env, origin) {
       throw new Error('Invalid identity claims');
     }
     const [, completed] = await db.batch([
-      db.prepare(`INSERT INTO accounts (id, google_subject, display_name, google_avatar)
-        SELECT ?, ?, ?, ? WHERE EXISTS (
+      db.prepare(`INSERT INTO accounts (id, google_subject, display_name, google_avatar, google_email)
+        SELECT ?, ?, ?, ?, ? WHERE EXISTS (
           SELECT 1 FROM account_login_attempts WHERE id = ? AND expires_at > ?
-        ) ON CONFLICT (google_subject) DO NOTHING`)
+        ) ON CONFLICT (google_subject) DO UPDATE SET google_email = excluded.google_email
+        WHERE accounts.google_email IS NOT excluded.google_email`)
         .bind(crypto.randomUUID(), payload.sub, defaultName(payload.name), googleAvatar(payload.picture),
-          attempt.id, Date.now()),
+          verifiedGoogleEmail(payload), attempt.id, Date.now()),
       db.prepare(`UPDATE account_login_attempts SET account_id = (
         SELECT id FROM accounts WHERE google_subject = ?
       ) WHERE id = ? AND expires_at > ? RETURNING account_id`).bind(payload.sub, attempt.id, Date.now()),

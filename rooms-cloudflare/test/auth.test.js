@@ -13,6 +13,7 @@ const clientId = 'test.apps.googleusercontent.com';
 const clientSecret = 'test-only-secret';
 const callback = '/v1/auth/google/callback';
 const issuer = 'https://accounts.google.com';
+const verifiedEmail = 'ana@example.com';
 const { privateKey, publicKey } = await generateKeyPair('RS256', { extractable: true });
 const jwk = { ...await exportJWK(publicKey), kid: 'rooms-test-key', use: 'sig', alg: 'RS256' };
 
@@ -42,8 +43,9 @@ async function service(t, { beforeTierMigration } = {}) {
       assert.equal(createHash('sha256').update(params.get('code_verifier')).digest('base64url'), pending.challenge);
       const idToken = await new SignJWT({
         nonce: pending.nonce, name: 'Ana Gómez', picture: 'https://lh3.googleusercontent.com/profile123',
+        email: verifiedEmail, email_verified: true, ...pending.claims,
       }).setProtectedHeader({ alg: 'RS256', kid: jwk.kid }).setIssuer(issuer)
-        .setAudience(clientId).setIssuedAt().setExpirationTime('5m').setSubject('google-only-identity')
+        .setAudience(clientId).setIssuedAt().setExpirationTime('5m').setSubject(pending.subject)
         .sign(privateKey);
       return Response.json({ id_token: idToken });
     },
@@ -53,6 +55,7 @@ async function service(t, { beforeTierMigration } = {}) {
   await applyAccountMigration(db, '0001_accounts.sql');
   if (beforeTierMigration) await beforeTierMigration(db);
   await applyAccountMigration(db, '0002_account_tier.sql');
+  await applyAccountMigration(db, '0006_account_google_email.sql');
   const fetch = (path, options) => runtime.dispatchFetch(new URL(path, origin), options);
   let codeIndex = 0;
 
@@ -62,18 +65,19 @@ async function service(t, { beforeTierMigration } = {}) {
     const attempt = await result.json();
     const url = new URL(attempt.authorizationUrl);
     assert.equal(url.origin, issuer);
-    assert.equal(url.searchParams.get('scope'), 'openid profile');
+    assert.equal(url.searchParams.get('scope'), 'openid profile email');
     assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
     assert.equal(url.searchParams.get('redirect_uri'), origin + callback);
     assert.ok(!attempt.authorizationUrl.includes(attempt.pollToken));
     return { ...attempt, url };
   }
 
-  async function finish(attempt, wrongNonce = false) {
+  async function finish(attempt, { wrongNonce = false, subject = 'google-only-identity', claims } = {}) {
     const code = `fake-google-authorization-${++codeIndex}`;
     pendingCodes.set(code, {
       nonce: wrongNonce ? 'wrong-nonce' : attempt.url.searchParams.get('nonce'),
       challenge: attempt.url.searchParams.get('code_challenge'),
+      subject, claims,
     });
     return fetch(`${callback}?state=${attempt.url.searchParams.get('state')}&code=${code}`);
   }
@@ -81,7 +85,14 @@ async function service(t, { beforeTierMigration } = {}) {
   const poll = (attempt, token = attempt.pollToken) => fetch('/v1/auth/poll', {
     method: 'POST', headers: authHeader(token), body: JSON.stringify({ attemptId: attempt.attemptId }),
   });
-  return { fetch, start, finish, poll, db };
+  async function signIn(options) {
+    const attempt = await start();
+    assert.equal((await finish(attempt, options)).status, 200);
+    const session = await poll(attempt);
+    assert.equal(session.status, 200);
+    return session.json();
+  }
+  return { fetch, start, finish, poll, signIn, db };
 }
 
 const authHeader = (token) => ({ Authorization: `Bearer ${token}` });
@@ -98,11 +109,18 @@ test('Google authorization validates its signed response and issues one app sess
 
   const claims = await Promise.all([poll(attempt), poll(attempt)]);
   assert.deepEqual(claims.map((claim) => claim.status).sort(), [200, 410]);
-  const { profile, sessionToken } = await claims.find((claim) => claim.ok).json();
-  assert.equal(profile.name, 'Ana Gómez');
-  assert.equal(profile.tier, 'standard');
-  assert.equal(profile.avatarUrl, 'https://lh3.googleusercontent.com/profile123');
+  const signedIn = await claims.find((claim) => claim.ok).json();
+  const { profile, sessionToken } = signedIn;
+  assert.ok(!JSON.stringify(signedIn).includes(verifiedEmail));
+  assert.deepEqual(profile, {
+    id: profile.id,
+    name: 'Ana Gómez',
+    tier: 'standard',
+    avatarUrl: 'https://lh3.googleusercontent.com/profile123',
+  });
   assert.notEqual(profile.id, 'google-only-identity');
+  assert.equal((await db.prepare('SELECT google_email FROM accounts WHERE id = ?').bind(profile.id).first()).google_email,
+    verifiedEmail);
   assert.notEqual((await db.prepare('SELECT token_hash FROM account_sessions').first()).token_hash, sessionToken);
   assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM account_sessions').first()).count, 1);
 
@@ -122,11 +140,14 @@ test('Google authorization validates its signed response and issues one app sess
   await db.prepare("UPDATE accounts SET tier = 'premium' WHERE id = ?").bind(profile.id).run();
 
   const second = await start();
-  assert.equal((await finish(second)).status, 200);
+  const newEmail = 'ana.nueva@example.com';
+  assert.equal((await finish(second, { claims: { email: newEmail } })).status, 200);
   const same = (await (await poll(second)).json()).profile;
   assert.equal(same.id, profile.id);
   assert.equal(same.name, 'Ana 🌙');
   assert.equal(same.tier, 'premium');
+  assert.equal((await db.prepare('SELECT google_email FROM accounts WHERE id = ?').bind(profile.id).first()).google_email,
+    newEmail);
 
   assert.equal((await fetch('/v1/auth/session', { method: 'DELETE', headers })).status, 204);
   assert.equal((await fetch('/v1/account', { headers })).status, 401);
@@ -135,7 +156,7 @@ test('Google authorization validates its signed response and issues one app sess
 test('upgrading the account schema defaults existing profiles and preserves sessions', async (t) => {
   const token = 'B'.repeat(43);
   const id = 'existing-account';
-  const { fetch, db } = await service(t, {
+  const { fetch, db, signIn } = await service(t, {
     beforeTierMigration: async (oldDb) => {
       await oldDb.batch([
         oldDb.prepare('INSERT INTO accounts (id, google_subject, display_name) VALUES (?, ?, ?)')
@@ -149,6 +170,45 @@ test('upgrading the account schema defaults existing profiles and preserves sess
   assert.equal(account.status, 200);
   assert.deepEqual((await account.json()).profile, { id, name: 'Rosa', avatarUrl: null, tier: 'standard' });
   await assert.rejects(db.prepare("UPDATE accounts SET tier = 'administrator' WHERE id = ?").bind(id).run(), /CHECK constraint/);
+  const storedEmail = async () => (await db.prepare('SELECT google_email FROM accounts WHERE id = ?').bind(id).first()).google_email;
+  assert.equal(await storedEmail(), null);
+
+  const { profile } = await signIn({ subject: 'existing-google-subject' });
+  assert.deepEqual(profile, { id, name: 'Rosa', avatarUrl: null, tier: 'standard' });
+  assert.equal(await storedEmail(), verifiedEmail);
+  assert.deepEqual(await (await fetch('/v1/account', { headers: authHeader(token) })).json(), { profile });
+});
+
+test('only a valid address verified by Google can be saved to the account', async (t) => {
+  const { db, signIn } = await service(t);
+  const { profile } = await signIn();
+  const storedEmail = async () => (await db.prepare('SELECT google_email FROM accounts WHERE id = ?')
+    .bind(profile.id).first()).google_email;
+  assert.equal(await storedEmail(), verifiedEmail);
+
+  for (const claims of [
+    { email: 'pending@example.com', email_verified: false },
+    { email: 'not-an-address', email_verified: true },
+    { email: undefined },
+    { email_verified: undefined },
+    { email_verified: 'true' },
+  ]) {
+    assert.deepEqual((await signIn({ claims })).profile, profile);
+    assert.equal(await storedEmail(), null);
+    await signIn();
+    assert.equal(await storedEmail(), verifiedEmail);
+  }
+});
+
+test('email lookup ignores case and cannot merge two Google identities', async (t) => {
+  const { db, signIn } = await service(t);
+  const first = (await signIn()).profile;
+  const second = (await signIn({ subject: 'other-google-identity' })).profile;
+  assert.notEqual(first.id, second.id);
+
+  const { results } = await db.prepare('SELECT id FROM accounts WHERE google_email = ? ORDER BY id')
+    .bind(verifiedEmail.toUpperCase()).all();
+  assert.deepEqual(results.map((row) => row.id), [first.id, second.id].sort());
 });
 
 test('account upload validates an actual PNG and serves only its pixel data', async (t) => {
@@ -179,7 +239,7 @@ test('account upload validates an actual PNG and serves only its pixel data', as
 test('invalid OAuth nonces never authenticate a poll and login requests are bounded', async (t) => {
   const { fetch, start, finish, poll } = await service(t);
   const attempt = await start();
-  assert.equal((await finish(attempt, true)).status, 400);
+  assert.equal((await finish(attempt, { wrongNonce: true })).status, 400);
   assert.equal((await poll(attempt)).status, 400);
   assert.equal((await fetch('/v1/auth/start', { method: 'POST', body: 'x'.repeat(4097) })).status, 413);
   for (let index = 0; index < 13; index++) {

@@ -34,16 +34,28 @@ La app usa Google para comprobar la identidad y D1 para guardar perfiles, fotos 
 
 La migración `0002_account_tier.sql` asigna el nivel Estándar a las cuentas existentes y nuevas. **Mi cuenta** muestra el nivel guardado en D1. El servidor administra los niveles Estándar y Premium. En las salas, las cuentas Premium muestran una insignia de verificación azul en la lista de participantes y junto a sus mensajes.
 
-Para revisar los niveles de las cuentas y cambiar uno desde el panel Cloudflare autorizado:
+La migración `0006_account_google_email.sql` agrega el correo de Google a D1. El servidor lo guarda solo si Google lo marca como verificado. El dato queda disponible en la base para administración. Las cuentas existentes lo registran la próxima vez que vuelven a iniciar sesión con Google. Su ID y su plan se conservan.
 
-```sh
-npx wrangler d1 execute manu-anime-accounts --remote --command "SELECT id, display_name, tier FROM accounts"
-npx wrangler d1 execute manu-anime-accounts --remote --command "UPDATE accounts SET tier = 'premium' WHERE id = 'ID_DE_LA_CUENTA'"
+En Cloudflare, abre **D1 → manu-anime-accounts → Console** y busca el correo completo. La búsqueda ignora mayúsculas y minúsculas en las direcciones ASCII.
+
+```sql
+SELECT id, display_name, tier, google_email
+FROM accounts
+WHERE google_email = 'persona@ejemplo.com';
+```
+
+Si la consulta identifica una sola cuenta, usa su ID para activar Premium. Si aparecen varias cuentas, confirma primero cuál corresponde al usuario.
+
+```sql
+UPDATE accounts
+SET tier = 'premium'
+WHERE id = 'ID_DE_LA_CUENTA'
+RETURNING id, display_name, tier;
 ```
 
 El nivel no forma parte de las opciones que los clientes pueden editar. La asignación manual deja la estructura preparada para Premium mientras se define su acceso en la app.
 
-En Google Auth Platform, registra un cliente de tipo **Aplicación web**. Usa los permisos básicos de identidad y perfil, `openid` y `profile`, y registra esta URL de redirección exacta:
+En Google Auth Platform, registra un cliente de tipo **Aplicación web**. Usa los permisos `openid`, `profile` y `email` y registra esta URL de redirección exacta:
 
 ```text
 https://manu-anime-rooms.manu-anime-cloudflare-rooms.workers.dev/v1/auth/google/callback
