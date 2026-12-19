@@ -228,6 +228,32 @@ class Episode {
   final DateTime? airedAt;
   final String? thumbnailUrl;
   final int? lengthMinutes;
+
+  String? get namedTitle {
+    final name = title.trim();
+    return switch (name.toLowerCase()) {
+      '' => null,
+      final value
+          when value == 'episodio $number' || value == 'episode $number' =>
+        null,
+      _ => name,
+    };
+  }
+
+  bool get _needsDetails => thumbnailUrl == null || namedTitle == null;
+
+  Episode _withSupplement(Episode? supplement) {
+    if (supplement == null) return this;
+    return Episode(
+      id: id,
+      number: number,
+      title: namedTitle ?? supplement.namedTitle ?? title,
+      synopsis: synopsis ?? supplement.synopsis,
+      airedAt: airedAt ?? supplement.airedAt,
+      thumbnailUrl: thumbnailUrl ?? supplement.thumbnailUrl,
+      lengthMinutes: lengthMinutes ?? supplement.lengthMinutes,
+    );
+  }
 }
 
 class CatalogPage<T> {
@@ -261,11 +287,11 @@ typedef ScheduleItem = ({AiringEntry airing, Anime? anime});
 typedef _CatalogRequest<T> = ({DateTime at, Future<T> future});
 
 class _AniListEpisodes {
-  const _AniListEpisodes({
+  _AniListEpisodes({
     required this.publishedCount,
     required this.dates,
     required this.metadata,
-    required this.kitsuId,
+    required this._findKitsuId,
     required this.lastNumber,
     required this.latest,
   });
@@ -273,7 +299,8 @@ class _AniListEpisodes {
   final int publishedCount;
   final Map<int, DateTime> dates;
   final Map<int, Episode> metadata;
-  final int? kitsuId;
+  final Future<int?> Function() _findKitsuId;
+  late final Future<int?> kitsuId = _findKitsuId();
   final int? lastNumber;
   final Episode? latest;
 
@@ -651,7 +678,7 @@ class CatalogRepository {
   }, refresh: refresh);
 
   Future<bool> hasPublishedEpisode(int animeId, int number) async =>
-      await episode(animeId, number) != null;
+      await _episodeByNumber(animeId, number, includeDetails: false) != null;
 
   /// Reject a number only when the edition or its airing schedule provides a
   /// known upper bound. An unlisted episode can still be searched manually.
@@ -662,20 +689,31 @@ class CatalogRepository {
     return !release.includes(number);
   }
 
-  Future<Episode?> episode(int animeId, int number) async {
+  Future<Episode?> episode(int animeId, int number) =>
+      _episodeByNumber(animeId, number);
+
+  Future<Episode?> _episodeByNumber(
+    int animeId,
+    int number, {
+    bool includeDetails = true,
+  }) async {
     if (number < 1) return null;
     if (_isAniListAppId(animeId)) {
       final release = await _aniListEpisodes(animeId);
       if (!release.includes(number)) return null;
-      if (release.kitsuId case final kitsuId?) {
+      final primary = release.entry(number);
+      if (primary != null && (!includeDetails || !primary._needsDetails)) {
+        return primary;
+      }
+      if (await release.kitsuId case final kitsuId?) {
         try {
           final match = await _kitsuEpisode(kitsuId, number);
-          if (match != null) return match;
+          if (match != null) return primary?._withSupplement(match) ?? match;
         } on CatalogException {
-          if (release.publishedCount == 0) rethrow;
+          if (primary == null && release.publishedCount == 0) rethrow;
         }
       }
-      return release.entry(number);
+      return primary;
     }
     final now = _now();
     final dated = await _datedEpisodes(animeId);
@@ -754,14 +792,15 @@ class CatalogRepository {
     if (total > 0 && total < published) published = total;
 
     final metadata = <int, Episode>{};
-    int? kitsuId;
+    int? mappedKitsuId;
+    final malId = _int(media['idMal']);
     var limit = total > 0 ? total : null;
     final noEpisodes = status == 'NOT_YET_RELEASED' || futureNumber == 1;
     if (!noEpisodes) {
-      final malId = _int(media['idMal']);
       final zip = await _aniZip.findByAniListId(appId - _anilistAppIdPrefix);
       if (zip != null &&
           (malId == null || zip.malId == null || malId == zip.malId)) {
+        mappedKitsuId = zip.kitsuId;
         // AniList can include specials in the total (e.g. a prologue). Keep
         // numbered episodes aligned with a complete exact AniZip release.
         if (zip.numberedCount case final count?
@@ -787,14 +826,6 @@ class CatalogRepository {
           }
         }
       }
-      if (metadata.isEmpty && malId != null && malId > 0) {
-        try {
-          kitsuId = _kitsuIdsByAppId[appId] ?? await _kitsuIdForMalId(malId);
-          if (kitsuId != null) _rememberKitsuId(appId, kitsuId);
-        } on CatalogException {
-          // The confirmed AniList episodes are still available.
-        }
-      }
     }
     if (futureNumber != null && (limit == null || futureNumber - 1 < limit)) {
       limit = futureNumber - 1;
@@ -816,7 +847,21 @@ class CatalogRepository {
       publishedCount: noEpisodes ? 0 : published,
       dates: airedByNumber,
       metadata: metadata,
-      kitsuId: kitsuId,
+      findKitsuId: () async {
+        if (noEpisodes) return null;
+        try {
+          final kitsuId =
+              _kitsuIdsByAppId[appId] ??
+              mappedKitsuId ??
+              (malId != null && malId > 0
+                  ? await _kitsuIdForMalId(malId)
+                  : null);
+          if (kitsuId != null) _rememberKitsuId(appId, kitsuId);
+          return kitsuId;
+        } on CatalogException {
+          return null;
+        }
+      },
       lastNumber: limit,
       latest: latest,
     );
@@ -827,29 +872,6 @@ class CatalogRepository {
     int page, {
     required bool refresh,
   }) async {
-    EpisodePage? kitsuPage;
-    if (release.kitsuId case final kitsuId?) {
-      try {
-        kitsuPage = await _kitsuEditionPage(
-          kitsuId,
-          page: page,
-          refresh: refresh,
-        );
-      } on CatalogException {
-        if (release.publishedCount == 0) rethrow;
-      }
-    }
-    if (release.publishedCount == 0 && kitsuPage == null) {
-      return _datedEpisodePage(
-        release.metadata.values.toList(),
-        page,
-        source: release.metadata.isEmpty ? 'AniList' : 'AniZip',
-      );
-    }
-    final supplements = {
-      for (final item in kitsuPage?.items ?? const <Episode>[])
-        if (release.includes(item.number)) item.number: item,
-    };
     final offset = (page - 1) * _pageSize;
     final additional = release.metadata.keys.where(
       (number) => number > release.publishedCount,
@@ -867,18 +889,39 @@ class CatalogRepository {
           .skip((offset - release.publishedCount).clamp(0, additional.length))
           .take(_pageSize - numbers.length),
     );
-    final items = release.publishedCount == 0
+    final primary = [for (final number in numbers) ?release.entry(number)];
+    final needsFallback =
+        release.publishedCount == 0 && release.metadata.isEmpty;
+    EpisodePage? kitsuPage;
+    if (needsFallback || primary.any((episode) => episode._needsDetails)) {
+      if (await release.kitsuId case final kitsuId?) {
+        try {
+          kitsuPage = await _kitsuEditionPage(
+            kitsuId,
+            page: page,
+            refresh: refresh,
+          );
+        } on CatalogException {
+          if (needsFallback) rethrow;
+        }
+      }
+    }
+    final supplements = {
+      for (final item in kitsuPage?.items ?? const <Episode>[])
+        if (release.includes(item.number)) item.number: item,
+    };
+    final items = needsFallback
         ? supplements.values.toList()
         : [
-            for (final number in numbers)
-              ?(supplements[number] ?? release.entry(number)),
+            for (final episode in primary)
+              episode._withSupplement(supplements[episode.number]),
           ];
     return EpisodePage(
       items: items,
       page: page,
       hasNextPage:
           release.publishedCount + additional.length > offset + _pageSize ||
-          (release.publishedCount == 0 && kitsuPage?.hasNextPage == true),
+          (needsFallback && kitsuPage?.hasNextPage == true),
       source: release.metadata.isNotEmpty
           ? 'AniZip'
           : supplements.isNotEmpty
@@ -1377,7 +1420,11 @@ class CatalogRepository {
       ], 'Episodio $number'),
       synopsis: synopsis.isEmpty ? null : synopsis,
       airedAt: _date(a['airdate']),
-      thumbnailUrl: _webUrl(thumbnail?['original']),
+      thumbnailUrl:
+          _webUrl(thumbnail?['original']) ??
+          _webUrl(thumbnail?['large']) ??
+          _webUrl(thumbnail?['medium']) ??
+          _webUrl(thumbnail?['small']),
       lengthMinutes: _int(a['length']),
     );
   }

@@ -422,6 +422,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     ++_selection;
     _finishStartup(false);
     final wasImmersive = _immersive;
+    final player = _player;
+    final stopLocalVideo = _usesMobilePlayer && _room == null;
     setState(() {
       _fullscreen = false;
       _immersive = false;
@@ -433,10 +435,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     try {
       await Future.wait([
         _detachRoom(),
-        if (_player case final player?)
-          player.pause().timeout(const Duration(seconds: 2)),
+        if (player != null) player.pause().timeout(const Duration(seconds: 2)),
       ]);
       await _saveProgress();
+      if (stopLocalVideo && player != null) {
+        await player.stop().timeout(const Duration(seconds: 2));
+      }
     } catch (_) {
       // Returning to the picker is available even if a source stopped responding.
     } finally {
@@ -1164,10 +1168,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
-  Future<void> _exitPlayerView() =>
-      _immersive && !(_usesMobilePlayer && _room != null)
+  Future<void> _exitPlayerView() => _immersive && !_usesMobilePlayer
       ? _setImmersive(false)
       : _leaveFullscreen();
+
+  String get _backLabel {
+    if (_usesMobilePlayer && _room != null) return 'Salir de la sala';
+    if (_immersive && !_usesMobilePlayer) return 'Volver al video';
+    return widget.loadSources == null
+        ? 'Salir del video'
+        : 'Volver a servidores';
+  }
 
   Widget _videoSurface(
     BuildContext context,
@@ -1181,9 +1192,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       title: widget.title,
       episodeLabel: _playingLabel,
       onExit: _exitPlayerView,
-      backLabel: _usesMobilePlayer && _room != null
-          ? 'Salir de la sala'
-          : 'Volver al video',
+      backLabel: _backLabel,
       showHeader: showHeader,
       initialBrightness: _windowBrightness,
       onBrightnessChanged: PlayerFullscreenMode.supportsWindowBrightness
@@ -1226,7 +1235,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
-          tooltip: _room == null ? 'Volver a servidores' : 'Salir de la sala',
+          tooltip: _backLabel,
           onPressed: _leaveFullscreen,
           icon: const Icon(Icons.arrow_back_rounded),
         ),

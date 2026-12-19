@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -17,6 +18,7 @@ const _plainText =
 const _anime = Anime(
   id: 627,
   title: 'La ciudad junto al mar',
+  posterUrl: 'https://example.test/anime.jpg',
   format: AnimeFormat.tv,
   synopsis:
       '<b>Dos mundos &amp; un secreto.</b> Esta es la historia de una chica '
@@ -30,13 +32,16 @@ const _firstEpisode = Episode(
   id: 21,
   number: 1,
   title: 'El nombre interno del episodio',
+  thumbnailUrl: 'https://example.test/episodio-1.jpg',
   lengthMinutes: 23,
 );
 
 const _secondEpisode = Episode(
   id: 22,
   number: 2,
-  title: 'El nombre interno del segundo episodio',
+  title:
+      'El nombre del segundo episodio cuenta lo que pasó cuando los amigos '
+      'salieron juntos de la ciudad y se perdieron al volver a casa',
   lengthMinutes: 82,
 );
 
@@ -89,6 +94,7 @@ void main() {
   Future<void> render(
     WidgetTester tester, {
     required double width,
+    double height = 900,
     required _DetailsRepository repository,
     _Translator? translator,
     List<int>? played,
@@ -99,7 +105,7 @@ void main() {
         InMemorySharedPreferencesAsync.empty();
     addTearDown(() => SharedPreferencesAsyncPlatform.instance = previous);
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = Size(width, 1600);
+    tester.view.physicalSize = Size(width, height);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(
@@ -144,7 +150,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('splits genres and keeps the clean synopsis at two lines', (
+  testWidgets('puts genres in the header above the play button and synopsis', (
     tester,
   ) async {
     final translator = _Translator();
@@ -157,11 +163,23 @@ void main() {
     final original = find.text(_plainText);
     expect(tester.widget<Text>(original).maxLines, 2);
     expect(find.textContaining('<br>'), findsNothing);
+    final genre = find.text('Acción');
+    final play = find.text('Ver episodio 1');
+    expect(find.text('Géneros'), findsNothing);
     expect(
-      tester.getBottomLeft(original).dy,
-      lessThan(tester.getTopLeft(find.text('Géneros')).dy),
+      tester.getBottomLeft(genre).dy,
+      lessThan(tester.getTopLeft(play).dy),
     );
-    expect(find.text('Acción'), findsOneWidget);
+    expect(
+      tester.getBottomLeft(play).dy,
+      lessThan(tester.getTopLeft(find.text('Sinopsis')).dy),
+    );
+    expect(
+      tester
+          .getRect(find.byType(AnimeArtwork).first)
+          .contains(tester.getCenter(genre)),
+      isTrue,
+    );
     await tester.tap(find.byTooltip('Ver sinopsis completa'));
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(original).maxLines, isNull);
@@ -184,61 +202,143 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final width in [344.0, 1280.0]) {
-    testWidgets('shows large episode artwork and clean actions at $width', (
-      tester,
-    ) async {
-      final repository = _DetailsRepository();
-      final played = <int>[];
-      final downloaded = <Episode>[];
-      await render(
-        tester,
-        width: width,
-        repository: repository,
-        played: played,
-        downloaded: downloaded,
-      );
-      expect(find.textContaining('AniZip'), findsNothing);
-      expect(find.textContaining('Último episodio'), findsNothing);
-      expect(find.text(_firstEpisode.title), findsNothing);
-      final firstCover = find.descendant(
-        of: find.byKey(const ValueKey(1)),
-        matching: find.byType(AnimeArtwork),
-      );
-      final secondCover = find.descendant(
-        of: find.byKey(const ValueKey(2)),
-        matching: find.byType(AnimeArtwork),
-      );
-      final image = tester.getRect(firstCover);
-      final duration = tester.getRect(find.text('23m'));
-      expect(image.width, greaterThan(250));
-      expect(image.width / image.height, closeTo(16 / 9, .01));
-      expect(duration.center.dx, greaterThan(image.center.dx));
-      expect(duration.center.dy, greaterThan(image.center.dy));
-      expect(image.contains(duration.center), isTrue);
-      expect(find.text('1h 22m'), findsOneWidget);
-      final secondTop = tester.getTopLeft(secondCover).dy;
-      expect(secondTop, width < 400 ? greaterThan(image.top) : image.top);
+  for (final size in const [
+    Size(320, 640),
+    Size(390, 844),
+    Size(768, 1024),
+    Size(1280, 800),
+    Size(1920, 1080),
+  ]) {
+    testWidgets(
+      'lays out compact episode rows at ${size.width} × ${size.height}',
+      (tester) async {
+        final repository = _DetailsRepository();
+        final played = <int>[];
+        final downloaded = <Episode>[];
+        await render(
+          tester,
+          width: size.width,
+          height: size.height,
+          repository: repository,
+          played: played,
+          downloaded: downloaded,
+        );
+        expect(find.textContaining('AniZip'), findsNothing);
+        expect(find.textContaining('Último episodio'), findsNothing);
+        expect(find.text(_firstEpisode.title), findsOneWidget);
+        final header = tester.getRect(find.byType(AnimeArtwork).first);
+        final poster = tester.getRect(find.byType(AnimeArtwork).at(1));
+        final genre = tester.getRect(find.text('Acción'));
+        final play = tester.getRect(find.text('Ver episodio 1'));
+        expect(header.width / size.width, greaterThan(.92));
+        expect(
+          poster.width,
+          greaterThanOrEqualTo(size.width < 600 ? 110 : 180),
+        );
+        expect(header.contains(genre.center), isTrue);
+        expect(genre.bottom, lessThan(play.top));
+        expect(
+          play.bottom,
+          lessThan(tester.getRect(find.text('Sinopsis')).top),
+        );
+        final firstCover = find.descendant(
+          of: find.byKey(const ValueKey(1)),
+          matching: find.byType(AnimeArtwork),
+        );
+        final secondCover = find.descendant(
+          of: find.byKey(const ValueKey(2)),
+          matching: find.byType(AnimeArtwork),
+        );
+        final image = tester.getRect(firstCover);
+        final duration = tester.getRect(find.text('23m'));
+        expect(
+          image.size,
+          size.width < 460 ? const Size(112, 63) : const Size(128, 72),
+        );
+        expect(image.width / image.height, closeTo(16 / 9, .01));
+        expect(duration.center.dx, greaterThan(image.center.dx));
+        expect(duration.center.dy, greaterThan(image.center.dy));
+        expect(image.contains(duration.center), isTrue);
+        expect(find.text('1h 22m'), findsOneWidget);
+        final secondImage = tester.getRect(secondCover);
+        expect(
+          tester.widget<AnimeArtwork>(firstCover).url,
+          _firstEpisode.thumbnailUrl,
+        );
+        expect(tester.widget<AnimeArtwork>(secondCover).url, isNull);
+        expect(secondImage.left, image.left);
+        expect(secondImage.top, greaterThan(image.bottom));
+        final label = tester.getRect(find.text('Episodio 1'));
+        expect(label.left, greaterThan(image.right));
+        final subtitle = tester.getRect(find.text(_firstEpisode.title));
+        expect(subtitle.top, greaterThanOrEqualTo(label.bottom));
+        expect(subtitle.bottom, lessThan(image.bottom));
+        final longTitle = find.text(_secondEpisode.title);
+        expect(tester.widget<Text>(longTitle).maxLines, 1);
+        expect(tester.widget<Text>(longTitle).overflow, TextOverflow.ellipsis);
+        if (size.width < 460) {
+          expect(
+            tester.renderObject<RenderParagraph>(longTitle).didExceedMaxLines,
+            isTrue,
+          );
+        }
 
-      await tester.tapAt(image.center);
-      await tester.pumpAndSettle();
-      expect(played, [1]);
-      await tester.tap(find.byTooltip('Descargar episodio 2'));
-      await tester.pumpAndSettle();
-      expect(downloaded, [_secondEpisode]);
-      expect(played, [1]);
+        await tester.ensureVisible(firstCover);
+        await tester.tap(firstCover);
+        await tester.pumpAndSettle();
+        expect(played, [1]);
+        final download = find.byTooltip('Descargar episodio 2');
+        await tester.ensureVisible(download);
+        await tester.tap(download);
+        await tester.pumpAndSettle();
+        expect(downloaded, [_secondEpisode]);
+        expect(played, [1]);
 
-      await tester.tap(find.byTooltip('Actualizar episodios'));
-      await tester.pumpAndSettle();
-      expect(repository.requests.last, (1, true));
-      final next = find.byTooltip('Episodios siguientes');
-      await tester.ensureVisible(next);
-      await tester.tap(next);
-      await tester.pumpAndSettle();
-      expect(repository.requests.last, (2, false));
-      expect(find.text('Episodio 3'), findsOneWidget);
-      expect(find.text('22m'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+        final refresh = find.byTooltip('Actualizar episodios');
+        await tester.ensureVisible(refresh);
+        await tester.tap(refresh);
+        await tester.pumpAndSettle();
+        expect(repository.requests.last, (1, true));
+        final next = find.byTooltip('Episodios siguientes');
+        await tester.ensureVisible(next);
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+        expect(repository.requests.last, (2, false));
+        expect(find.text('Episodio 3'), findsOneWidget);
+        expect(find.text('22m'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
+
+  testWidgets('fits long names and large text in a narrow window', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await render(
+      tester,
+      width: 320,
+      height: 640,
+      repository: _DetailsRepository(
+        const Anime(
+          id: 831,
+          title: 'Los secretos de la ciudad que quedó dormida junto al mar',
+          synopsis: _plainText,
+          genres: [
+            AnimeGenre(1, 'Acción'),
+            AnimeGenre(2, 'Fantasía'),
+            AnimeGenre(3, 'Misterio sobrenatural'),
+            AnimeGenre(4, 'Ciencia ficción'),
+          ],
+        ),
+      ),
+    );
+    expect(find.text('Ciencia ficción'), findsOneWidget);
+    expect(find.text('Ver episodio 1'), findsOneWidget);
+    final lastEpisode = find.text('Episodio 2');
+    await tester.ensureVisible(lastEpisode);
+    expect(lastEpisode.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

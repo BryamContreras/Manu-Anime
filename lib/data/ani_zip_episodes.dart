@@ -8,6 +8,7 @@ import 'catalog.dart';
 
 typedef AniZipRelease = ({
   int? malId,
+  int? kitsuId,
   int? numberedCount,
   int? specialCount,
   List<Episode> episodes,
@@ -72,7 +73,10 @@ class AniZipEpisodes {
 
         final titles = data['title'];
         final title = titles is Map<String, dynamic>
-            ? _text(titles['es']) ?? _text(titles['en'])
+            ? _text(titles['es']) ??
+                  _text(titles['en']) ??
+                  _text(titles['x-jat']) ??
+                  _text(titles['ja'])
             : null;
         episodes.add(
           Episode(
@@ -93,6 +97,7 @@ class AniZipEpisodes {
       episodes.sort((first, second) => first.number.compareTo(second.number));
       return (
         malId: _positiveInt(mappings['mal_id']),
+        kitsuId: _positiveInt(mappings['kitsu_id']),
         numberedCount: _positiveInt(document['episodeCount']),
         specialCount: _positiveInt(document['specialCount']),
         episodes: List<Episode>.unmodifiable(episodes),

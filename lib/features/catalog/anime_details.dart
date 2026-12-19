@@ -247,12 +247,16 @@ class _AnimeDetailsState extends State<AnimeDetails> {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final padding = constraints.maxWidth < 650 ? 16.0 : 32.0;
+            final padding = switch (constraints.maxWidth) {
+              >= 1200 => 24.0,
+              >= 650 => 16.0,
+              _ => 10.0,
+            };
             return SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(padding, 12, padding, 38),
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1180),
+                  constraints: const BoxConstraints(maxWidth: 1840),
                   child: FutureBuilder(
                     future: _detail,
                     initialData: widget.anime,
@@ -287,20 +291,16 @@ class _AnimeDetailsState extends State<AnimeDetails> {
                               resume: point.record != null,
                             ),
                           ),
-                          const SizedBox(height: 24),
+                          const SizedBox(height: 10),
                           _Synopsis(
                             anime: anime,
                             translator: widget.translator,
                           ),
-                          if (anime.genres.isNotEmpty) ...[
-                            const SizedBox(height: 24),
-                            _Genres(genres: anime.genres),
-                          ],
-                          const SizedBox(height: 26),
+                          const SizedBox(height: 12),
                           _buildEpisodes(anime),
                           if (anime.watchLinks.isNotEmpty ||
                               anime.externalUrl != null) ...[
-                            const SizedBox(height: 24),
+                            const SizedBox(height: 12),
                             Text(
                               'Enlaces',
                               style: Theme.of(context).textTheme.titleLarge,
@@ -403,7 +403,7 @@ class _AnimeDetailsState extends State<AnimeDetails> {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 6),
             if (upcoming)
               const Text('El estreno todavía figura como pendiente.')
             else if (loading)
@@ -424,7 +424,7 @@ class _AnimeDetailsState extends State<AnimeDetails> {
                 style: theme.textTheme.bodyMedium,
               )
             else
-              _EpisodeGrid(
+              _EpisodeList(
                 items: items,
                 anime: anime,
                 onPlay: (episode) => _playEpisode(anime, episode.number),
@@ -443,9 +443,14 @@ class _AnimeDetailsState extends State<AnimeDetails> {
                           : null,
                       icon: const Icon(Icons.chevron_left_rounded),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      child: Text('Página $_page'),
+                    Flexible(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Text(
+                          'Página $_page',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
                     ),
                     IconButton.outlined(
                       tooltip: 'Episodios siguientes',
@@ -484,6 +489,7 @@ class _DetailHeader extends StatelessWidget {
     final backdrop = scheme.brightness == Brightness.dark
         ? scheme.surface
         : const Color(0xFF101726);
+    final canPlay = anime.status != AnimeStatus.upcoming;
     final actions = FutureBuilder(
       future: continuation,
       builder: (context, snapshot) => _DetailActions(
@@ -497,8 +503,12 @@ class _DetailHeader extends StatelessWidget {
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 580;
         final narrow = constraints.maxWidth < 360;
+        final posterWidth = (65 + constraints.maxWidth * .17).clamp(
+          94.0,
+          228.0,
+        );
         return ClipRRect(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(12),
           child: Stack(
             children: [
               Positioned.fill(
@@ -524,7 +534,7 @@ class _DetailHeader extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: EdgeInsets.all(narrow ? 14 : (compact ? 17 : 28)),
+                padding: EdgeInsets.all(compact ? 12 : 22),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -532,16 +542,16 @@ class _DetailHeader extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         SizedBox(
-                          width: narrow ? 68 : (compact ? 86 : 160),
+                          width: posterWidth,
                           child: AspectRatio(
                             aspectRatio: .68,
                             child: ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(8),
                               child: AnimeArtwork(url: anime.posterUrl),
                             ),
                           ),
                         ),
-                        SizedBox(width: narrow ? 12 : (compact ? 14 : 25)),
+                        SizedBox(width: compact ? 12 : 22),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -605,8 +615,12 @@ class _DetailHeader extends StatelessWidget {
                                     ),
                                 ],
                               ),
-                              if (!compact) ...[
-                                const SizedBox(height: 23),
+                              if (!compact && anime.genres.isNotEmpty) ...[
+                                const SizedBox(height: 14),
+                                _Genres(genres: anime.genres),
+                              ],
+                              if (!compact && canPlay) ...[
+                                const SizedBox(height: 16),
                                 actions,
                               ],
                             ],
@@ -614,7 +628,14 @@ class _DetailHeader extends StatelessWidget {
                         ),
                       ],
                     ),
-                    if (compact) ...[const SizedBox(height: 19), actions],
+                    if (compact && anime.genres.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      _Genres(genres: anime.genres),
+                    ],
+                    if (compact && canPlay) ...[
+                      const SizedBox(height: 12),
+                      actions,
+                    ],
                   ],
                 ),
               ),
@@ -641,7 +662,6 @@ class _DetailActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (anime.status == AnimeStatus.upcoming) return const SizedBox.shrink();
     final colors = Theme.of(context).colorScheme;
     final filledStyle = FilledButton.styleFrom(
       backgroundColor: colors.accentOnDark,
@@ -768,11 +788,11 @@ class _SynopsisState extends State<_Synopsis> {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: colors.outlineVariant),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -917,60 +937,39 @@ class _Genres extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final accent = colors.primary;
+    final accent = theme.colorScheme.accentOnDark;
     final decoration = BoxDecoration(
       gradient: LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [
-          Color.alphaBlend(accent.withValues(alpha: .20), colors.surface),
-          Color.alphaBlend(accent.withValues(alpha: .07), colors.surface),
-        ],
+        colors: [accent.withValues(alpha: .22), accent.withValues(alpha: .08)],
       ),
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(6),
       border: Border.all(color: accent.withValues(alpha: .24)),
-      boxShadow: [
-        BoxShadow(
-          color: accent.withValues(alpha: .07),
-          blurRadius: 7,
-          offset: const Offset(0, 2),
-        ),
-      ],
     );
     final label = theme.textTheme.labelLarge?.copyWith(
-      color: colors.onSurface,
+      color: Colors.white,
       fontWeight: FontWeight.w600,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
       children: [
-        Text('Géneros', style: theme.textTheme.titleLarge),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final genre in genres)
-              DecoratedBox(
-                decoration: decoration,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 13,
-                    vertical: 8,
-                  ),
-                  child: Text(genre.name, style: label),
-                ),
-              ),
-          ],
-        ),
+        for (final genre in genres)
+          DecoratedBox(
+            decoration: decoration,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              child: Text(genre.name, style: label),
+            ),
+          ),
       ],
     );
   }
 }
 
-class _EpisodeGrid extends StatelessWidget {
-  const _EpisodeGrid({
+class _EpisodeList extends StatelessWidget {
+  const _EpisodeList({
     required this.items,
     required this.anime,
     required this.onPlay,
@@ -985,28 +984,19 @@ class _EpisodeGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      const gap = 14.0;
-      final columns = switch (constraints.maxWidth) {
-        >= 960 => 4,
-        >= 680 => 3,
-        >= 460 => 2,
-        _ => 1,
-      };
-      final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
-      return Wrap(
-        spacing: gap,
-        runSpacing: gap,
+      final thumbnailWidth = constraints.maxWidth < 460 ? 112.0 : 128.0;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 6,
         children: [
           for (final episode in items)
-            SizedBox(
-              width: width,
-              child: _EpisodeCard(
-                key: ValueKey(episode.number),
-                anime: anime,
-                episode: episode,
-                onPlay: () => onPlay(episode),
-                onDownload: () => onDownload(episode),
-              ),
+            _EpisodeCard(
+              key: ValueKey(episode.number),
+              anime: anime,
+              episode: episode,
+              thumbnailWidth: thumbnailWidth,
+              onPlay: () => onPlay(episode),
+              onDownload: () => onDownload(episode),
             ),
         ],
       );
@@ -1018,6 +1008,7 @@ class _EpisodeCard extends StatelessWidget {
   const _EpisodeCard({
     required this.anime,
     required this.episode,
+    required this.thumbnailWidth,
     required this.onPlay,
     required this.onDownload,
     super.key,
@@ -1025,6 +1016,7 @@ class _EpisodeCard extends StatelessWidget {
 
   final Anime anime;
   final Episode episode;
+  final double thumbnailWidth;
   final VoidCallback onPlay;
   final VoidCallback onDownload;
 
@@ -1042,98 +1034,103 @@ class _EpisodeCard extends StatelessWidget {
     final isMovie = anime.format == AnimeFormat.movie;
     final number = episode.number;
     final label = isMovie ? 'Película' : 'Episodio $number';
+    final episodeTitle = episode.namedTitle;
     return Material(
       color: colors.surfaceContainer,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(8),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onPlay,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AspectRatio(
-              aspectRatio: 16 / 9,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  AnimeArtwork(
-                    url: episode.thumbnailUrl ?? anime.posterUrl,
-                    alignment: episode.thumbnailUrl == null
-                        ? Alignment.topCenter
-                        : Alignment.center,
-                  ),
-                  const Center(
-                    child: CircleAvatar(
-                      radius: 19,
-                      backgroundColor: Color(0xA6191D2B),
-                      child: Icon(
-                        Icons.play_arrow_rounded,
-                        color: Colors.white,
-                        size: 24,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 4, 6),
+          child: Row(
+            children: [
+              SizedBox(
+                width: thumbnailWidth,
+                height: thumbnailWidth * 9 / 16,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(5),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      AnimeArtwork(
+                        url: episode.thumbnailUrl,
+                        cacheWidth:
+                            (thumbnailWidth *
+                                    MediaQuery.devicePixelRatioOf(context))
+                                .round(),
                       ),
-                    ),
+                      if (episode.lengthMinutes case final minutes?
+                          when minutes > 0)
+                        PositionedDirectional(
+                          start: 3,
+                          bottom: 3,
+                          end: 3,
+                          child: Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: CatalogPosterBadge(
+                                child: Text(_duration(minutes)),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                  if (episode.lengthMinutes case final minutes?
-                      when minutes > 0)
-                    PositionedDirectional(
-                      bottom: 8,
-                      end: 8,
-                      child: CatalogPosterBadge(
-                        child: Text(_duration(minutes)),
-                      ),
-                    ),
-                  Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      onTap: onPlay,
-                      canRequestFocus: false,
-                      excludeFromSemantics: true,
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: 14, end: 5),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
                       label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                  ),
-                  ListenableBuilder(
-                    listenable: EpisodeDownloadManager.instance,
-                    builder: (context, _) {
-                      final downloading = EpisodeDownloadManager.instance
-                          .isActive(
-                            anime.id,
-                            number,
-                            legacyAnimeId: anime.kitsuId,
-                          );
-                      return IconButton(
-                        tooltip: downloading
-                            ? 'Descarga en curso'
-                            : isMovie
-                            ? 'Descargar película'
-                            : 'Descargar episodio $number',
-                        onPressed: downloading ? null : onDownload,
-                        icon: Icon(
-                          downloading
-                              ? Icons.downloading_rounded
-                              : Icons.download_for_offline_outlined,
+                    if (episodeTitle != null)
+                      Text(
+                        episodeTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
                         ),
-                      );
-                    },
-                  ),
-                ],
+                      ),
+                  ],
+                ),
               ),
-            ),
-          ],
+              ListenableBuilder(
+                listenable: EpisodeDownloadManager.instance,
+                builder: (context, _) {
+                  final downloading = EpisodeDownloadManager.instance.isActive(
+                    anime.id,
+                    number,
+                    legacyAnimeId: anime.kitsuId,
+                  );
+                  return IconButton(
+                    tooltip: downloading
+                        ? 'Descarga en curso'
+                        : isMovie
+                        ? 'Descargar película'
+                        : 'Descargar episodio $number',
+                    onPressed: downloading ? null : onDownload,
+                    icon: Icon(
+                      downloading
+                          ? Icons.downloading_rounded
+                          : Icons.download_for_offline_outlined,
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );

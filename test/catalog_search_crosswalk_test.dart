@@ -143,8 +143,17 @@ void main() {
           'episodeCount': 2,
           'specialCount': 1,
           'episodes': {
-            '1': {'episodeNumber': 13, 'airdate': '2024-04-08'},
-            '2': {'episodeNumber': 14},
+            '1': {
+              'episodeNumber': 13,
+              'airdate': '2024-04-08',
+              'title': {'en': 'First episode'},
+              'image': 'https://example.test/episode-1.jpg',
+            },
+            '2': {
+              'episodeNumber': 14,
+              'title': {'en': 'Second episode'},
+              'image': 'https://example.test/episode-2.jpg',
+            },
             'S1': {'airDate': '2024-04-01'},
           },
         });
@@ -170,6 +179,79 @@ void main() {
       expect(await catalog.isOutsideEdition(appId, 3), isTrue);
       expect(aniListLookups, 1);
       expect(aniZipLookups, 1);
+    },
+  );
+
+  test(
+    'fills missing episode art and names from an exact Kitsu edition',
+    () async {
+      const aniListId = 300;
+      const appId = 0x40000000 + aniListId;
+      var kitsuRequests = 0;
+      final client = MockClient((request) async {
+        if (request.url.host == 'graphql.anilist.co') {
+          return _json({
+            'data': {
+              'Media': {..._media(id: aniListId, malId: 400), 'episodes': 2},
+            },
+          });
+        }
+        if (request.url.host == 'api.ani.zip') {
+          return _json({
+            'mappings': {
+              'anilist_id': aniListId,
+              'mal_id': 400,
+              'kitsu_id': 500,
+            },
+            'episodes': {
+              '1': {'image': 'https://example.test/real-first.jpg'},
+              '2': {
+                'title': {'es': 'Título de AniZip'},
+              },
+            },
+          });
+        }
+        expect(request.url.path, '/api/edge/anime/500/episodes');
+        kitsuRequests++;
+        return _json({
+          'data': [
+            for (var number = 1; number <= 3; number++)
+              {
+                'id': '$number',
+                'attributes': {
+                  'number': number,
+                  'titles': {'es_es': 'Título de Kitsu $number'},
+                  'airdate': '2024-04-08',
+                  'thumbnail': {
+                    'large': 'https://example.test/kitsu-$number.jpg',
+                  },
+                },
+              },
+          ],
+        });
+      });
+      addTearDown(client.close);
+      final catalog = CatalogRepository(
+        client: client,
+        preferences: _UnusedPreferences(),
+        now: () => DateTime(2026, 12, 17),
+      );
+      addTearDown(catalog.close);
+
+      expect(await catalog.hasPublishedEpisode(appId, 1), isTrue);
+      expect(kitsuRequests, 0);
+      final page = await catalog.episodes(appId);
+      expect(page.items.map((entry) => entry.number), [1, 2]);
+      final [first, second] = page.items;
+      expect(first.namedTitle, 'Título de Kitsu 1');
+      expect(first.thumbnailUrl, 'https://example.test/real-first.jpg');
+      expect(second.namedTitle, 'Título de AniZip');
+      expect(second.thumbnailUrl, 'https://example.test/kitsu-2.jpg');
+      expect(
+        (await catalog.episode(appId, 2))?.thumbnailUrl,
+        second.thumbnailUrl,
+      );
+      expect(kitsuRequests, 1);
     },
   );
 

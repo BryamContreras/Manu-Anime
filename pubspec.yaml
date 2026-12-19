@@ -1,7 +1,7 @@
 name: manu_anime
 description: "Catálogo, salas y reproductor de anime."
 publish_to: 'none'
-version: 0.26.1+39
+version: 0.26.2+40
 
 environment:
   sdk: ^3.13.2
