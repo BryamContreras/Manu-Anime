@@ -831,8 +831,7 @@ class _AppShellState extends State<_AppShell> {
       onOpenAnime: _details,
       active: active,
       searchFocusRequest: tab == _Tab.explore ? _focusRequest : 0,
-      homeBanner:
-          tab == _Tab.home && defaultTargetPlatform != TargetPlatform.windows
+      homeBanner: tab == _Tab.home
           ? PremiumVipBanner(
               session: AccountSession.instance,
               onOpenProfile: _openAccount,

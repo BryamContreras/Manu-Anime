@@ -32,18 +32,11 @@ jobs:
         run: |
           flutter analyze --no-pub
           flutter test --no-pub
-          flutter test --no-pub test/episode_rewarded_ads_test.dart \
-            --dart-define=UNITY_ADS_IOS_GAME_ID=ios-test \
-            --dart-define=UNITY_ADS_IOS_REWARDED_PLACEMENT_ID=ios-rewarded \
-            --dart-define=UNITY_ADS_ANDROID_GAME_ID=android-test \
-            --dart-define=UNITY_ADS_ANDROID_REWARDED_PLACEMENT_ID=android-rewarded
 
       - name: Compilar y crear paquetes
         id: packages
-        env:
-          SPONSOR_URL: ${{ vars.DESKTOP_AD_VIDEO_URL }}
         run: |
-          flutter build linux --release --no-pub "--dart-define=DESKTOP_AD_VIDEO_URL=$SPONSOR_URL"
+          flutter build linux --release --no-pub
           bash .github/scripts/package-linux.sh
 
       - name: Probar la instalación de Ubuntu

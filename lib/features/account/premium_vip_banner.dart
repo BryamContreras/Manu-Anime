@@ -122,14 +122,14 @@ class _DismissibleVipBannerState extends State<_DismissibleVipBanner> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '¿Quieres ver sin anuncios?',
+                              '¿Te gustaría apoyar el proyecto?',
                               style: theme.textTheme.titleSmall?.copyWith(
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              'Apoya con una donación y obtén los beneficios VIP.',
+                              'Conviértete en VIP',
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: colors.onSurfaceVariant,
                               ),

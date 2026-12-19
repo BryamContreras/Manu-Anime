@@ -33,27 +33,13 @@ jobs:
 
       - name: Compilar IPA sin firma
         id: ios
-        env:
-          GAME_ID: ${{ vars.UNITY_ADS_IOS_GAME_ID || '800542990' }}
-          PLACEMENT: ${{ vars.UNITY_ADS_IOS_REWARDED_PLACEMENT_ID || 'Manu_Anime_IOS' }}
-          TEST_MODE: ${{ vars.UNITY_ADS_IOS_TEST_MODE || vars.UNITY_ADS_TEST_MODE || 'true' }}
         run: |
-          if [[ ! "$GAME_ID" =~ ^[0-9]+$ || -z "$PLACEMENT" ]]; then
-            echo '::error::Comprueba el Game ID numérico de iOS y su Placement ID de Rewarded.'
-            exit 1
-          fi
-          flutter build ios --release --no-codesign --no-pub \
-            "--dart-define=UNITY_ADS_IOS_GAME_ID=$GAME_ID" \
-            "--dart-define=UNITY_ADS_IOS_REWARDED_PLACEMENT_ID=$PLACEMENT" \
-            "--dart-define=UNITY_ADS_TEST_MODE=$TEST_MODE"
+          flutter build ios --release --no-codesign --no-pub
           app=build/ios/iphoneos/Runner.app
           plutil -lint "$app/Info.plist"
           lipo "$app/Runner" -verify_arch arm64
           test -f "$app/Frameworks/App.framework/App"
           test -f "$app/Frameworks/Flutter.framework/Flutter"
-          # UnityAds is linked statically. Only its resources are copied by CocoaPods.
-          grep -F 'UnityAds (4.22.0)' ios/Podfile.lock
-          LC_ALL=C grep -aFq 'UADSRewardedAd' "$app/Runner"
           lipo "$app/Frameworks/Mpv.framework/Mpv" -verify_arch arm64
           ipa="build/apple-artifacts/Manu-Anime-$VERSION-iOS-unsigned.ipa"
           mkdir -p build/ios/Payload
@@ -72,10 +58,8 @@ jobs:
       - name: Compilar y comprobar la aplicación de macOS
         id: macos
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        env:
-          SPONSOR_URL: ${{ vars.DESKTOP_AD_VIDEO_URL }}
         run: |
-          flutter build macos --release --no-pub "--dart-define=DESKTOP_AD_VIDEO_URL=$SPONSOR_URL"
+          flutter build macos --release --no-pub
           bash .github/scripts/package-macos.sh \
             "build/macos/Build/Products/Release/Manu Anime.app" "$VERSION" build/apple-artifacts
 

@@ -15,9 +15,6 @@ class EpisodeServerPicker extends StatelessWidget {
     this.unresponsiveIds = const {},
     this.measuringLatency = false,
     this.loading = false,
-    this.playWithAd = false,
-    this.loadingAd = false,
-    this.onResumeWithAd,
     this.error,
     this.selectedSourceId,
     this.onOpenFile,
@@ -33,9 +30,6 @@ class EpisodeServerPicker extends StatelessWidget {
   final Set<String> unresponsiveIds;
   final bool measuringLatency;
   final bool loading;
-  final bool playWithAd;
-  final bool loadingAd;
-  final VoidCallback? onResumeWithAd;
   final String? error;
   final String? selectedSourceId;
   final ValueChanged<EpisodeVideoSource> onSelect;
@@ -56,13 +50,7 @@ class EpisodeServerPicker extends StatelessWidget {
       group.sort(_byLatency);
     }
     final Widget status;
-    if (loadingAd) {
-      status = const _ServerStatus(
-        key: ValueKey('loadingAd'),
-        message: 'Preparando anuncio…',
-        loading: true,
-      );
-    } else if (loading && sources.isEmpty) {
+    if (loading && sources.isEmpty) {
       status = const _ServerStatus(
         key: ValueKey('loading'),
         message: 'Buscando servidores…',
@@ -96,7 +84,7 @@ class EpisodeServerPicker extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final padding = constraints.maxWidth >= 640 ? 30.0 : 16.0;
-        final serverList = SingleChildScrollView(
+        return SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(padding, 22, padding, 28),
           child: Align(
             alignment: Alignment.topCenter,
@@ -152,24 +140,13 @@ class EpisodeServerPicker extends StatelessWidget {
                         ),
                         IconButton.filledTonal(
                           tooltip: 'Volver a buscar servidores',
-                          onPressed: loading || loadingAd ? null : onRetry,
+                          onPressed: loading ? null : onRetry,
                           icon: const Icon(Icons.refresh_rounded),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 24),
-                  if (onResumeWithAd case final resume?) ...[
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: FilledButton.icon(
-                        onPressed: loadingAd ? null : resume,
-                        icon: const Icon(Icons.play_arrow_rounded),
-                        label: const Text('Reanudar con anuncio'),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
                   AnimatedSwitcher(
                     duration: transitionDuration,
                     switchInCurve: Curves.easeOutCubic,
@@ -211,10 +188,7 @@ class EpisodeServerPicker extends StatelessWidget {
                                   ),
                                   measuring: measuringLatency,
                                   selected: source.id == selectedSourceId,
-                                  playWithAd: playWithAd,
-                                  onTap: loadingAd
-                                      ? null
-                                      : () => onSelect(source),
+                                  onTap: () => onSelect(source),
                                 ),
                             ],
                           ),
@@ -230,13 +204,13 @@ class EpisodeServerPicker extends StatelessWidget {
                       children: [
                         if (onOpenFile != null)
                           TextButton.icon(
-                            onPressed: loadingAd ? null : onOpenFile,
+                            onPressed: onOpenFile,
                             icon: const Icon(Icons.folder_open_outlined),
                             label: const Text('Abrir archivo'),
                           ),
                         if (onOpenLink != null)
                           TextButton.icon(
-                            onPressed: loadingAd ? null : onOpenLink,
+                            onPressed: onOpenLink,
                             icon: const Icon(Icons.link_rounded),
                             label: const Text('Abrir enlace'),
                           ),
@@ -247,22 +221,6 @@ class EpisodeServerPicker extends StatelessWidget {
               ),
             ),
           ),
-        );
-        if (!playWithAd || sources.isEmpty) return serverList;
-        return Column(
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(padding, 8, padding, 0),
-              child: Text(
-                'Elige un servidor para ver un anuncio y empezar la reproducción.',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ),
-            Expanded(child: serverList),
-          ],
         );
       },
     );
@@ -337,7 +295,6 @@ class _ServerCard extends StatelessWidget {
     required this.unavailable,
     required this.measuring,
     required this.selected,
-    required this.playWithAd,
     required this.onTap,
     super.key,
   });
@@ -347,8 +304,7 @@ class _ServerCard extends StatelessWidget {
   final bool unavailable;
   final bool measuring;
   final bool selected;
-  final bool playWithAd;
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -365,7 +321,7 @@ class _ServerCard extends StatelessWidget {
         color: selected ? colors.primary : colors.outlineVariant,
       ),
     );
-    final card = Material(
+    return Material(
       color: selected ? colors.primaryContainer : colors.surfaceContainer,
       shape: border,
       clipBehavior: Clip.antiAlias,
@@ -422,9 +378,6 @@ class _ServerCard extends StatelessWidget {
         ),
       ),
     );
-    return playWithAd
-        ? Semantics(hint: 'Ver un anuncio antes del video', child: card)
-        : card;
   }
 }
 

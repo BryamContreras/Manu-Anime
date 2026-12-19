@@ -33,8 +33,6 @@ class FullscreenVideo extends StatefulWidget {
     this.showEpisodeNavigation = false,
     this.onPreviousEpisode,
     this.onNextEpisode,
-    this.previousEpisodeWithAd = false,
-    this.nextEpisodeWithAd = false,
     this.showOpeningSkip = false,
     this.onOpeningDismissed,
     this.isFullscreen = true,
@@ -61,8 +59,6 @@ class FullscreenVideo extends StatefulWidget {
   final bool showEpisodeNavigation;
   final VoidCallback? onPreviousEpisode;
   final VoidCallback? onNextEpisode;
-  final bool previousEpisodeWithAd;
-  final bool nextEpisodeWithAd;
   final bool showOpeningSkip;
   final VoidCallback? onOpeningDismissed;
   final bool isFullscreen;
@@ -682,10 +678,7 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
         final horizontal = constraints.maxWidth >= 900 ? 28.0 : 12.0;
         final playWidth = _touchControls && widget.canControlPlayback ? 0 : 48;
         final transportWidth = widget.showEpisodeNavigation
-            ? playWidth +
-                  96 +
-                  (widget.previousEpisodeWithAd ? 22 : 0) +
-                  (widget.nextEpisodeWithAd ? 22 : 0)
+            ? playWidth + 96
             : playWidth;
         final canSkipOpening =
             widget.showOpeningSkip &&
@@ -762,11 +755,10 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
                         child: Row(
                           children: [
                             if (widget.showEpisodeNavigation)
-                              _episodeControl(
-                                label: 'Episodio anterior',
+                              IconButton(
+                                tooltip: 'Episodio anterior',
                                 onPressed: widget.onPreviousEpisode,
-                                icon: Icons.skip_previous_rounded,
-                                withAd: widget.previousEpisodeWithAd,
+                                icon: const Icon(Icons.skip_previous_rounded),
                               ),
                             if (!_touchControls || !widget.canControlPlayback)
                               IconButton(
@@ -787,11 +779,10 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
                                 ),
                               ),
                             if (widget.showEpisodeNavigation)
-                              _episodeControl(
-                                label: 'Episodio siguiente',
+                              IconButton(
+                                tooltip: 'Episodio siguiente',
                                 onPressed: widget.onNextEpisode,
-                                icon: Icons.skip_next_rounded,
-                                withAd: widget.nextEpisodeWithAd,
+                                icon: const Icon(Icons.skip_next_rounded),
                               ),
                             const Spacer(),
                             if (compactVideo && canSkipOpening)
@@ -868,41 +859,6 @@ class _FullscreenVideoState extends State<FullscreenVideo> {
       _showingOptions = false;
       if (mounted) _scheduleHide();
     }
-  }
-
-  Widget _episodeControl({
-    required String label,
-    required VoidCallback? onPressed,
-    required IconData icon,
-    required bool withAd,
-  }) {
-    if (!withAd) {
-      return IconButton(tooltip: label, onPressed: onPressed, icon: Icon(icon));
-    }
-    return Tooltip(
-      message: '$label con anuncio',
-      child: SizedBox(
-        width: 70,
-        child: TextButton(
-          onPressed: onPressed,
-          style: TextButton.styleFrom(
-            foregroundColor: Colors.white,
-            disabledForegroundColor: Colors.white38,
-            padding: EdgeInsets.zero,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 22),
-              const FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text('Con anuncio', style: TextStyle(fontSize: 10)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }
 

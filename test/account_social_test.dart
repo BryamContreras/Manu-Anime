@@ -96,7 +96,6 @@ void main() {
     await tester.tap(offer);
     await tester.pumpAndSettle();
     expect(find.text('Cuenta Verificada'), findsOneWidget);
-    expect(find.text('Ver sin anuncios'), findsOneWidget);
     expect(find.text('Crear salas personalizadas'), findsOneWidget);
     expect(find.textContaining('el correo de tu cuenta'), findsOneWidget);
     expect(launches, isEmpty);

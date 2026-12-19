@@ -40,6 +40,10 @@ El workflow **Compilar aplicaciones** se ejecuta con los cambios en `main` y tam
 
 Flutter admite `x86_64` para Android de escritorio o emuladores compatibles. Los APK de prueba de una misma ejecución comparten certificado de depuración. Para actualizar una instalación existente, Android requiere que ambas compilaciones usen el mismo certificado. [Arquitecturas de Flutter](https://docs.flutter.dev/deployment/android#what-are-the-supported-target-architectures) · [Firma de aplicaciones Android](https://developer.android.com/studio/publish/app-signing).
 
+### Firma de Android
+
+Para firmar los APK con una clave de distribución estable, configura los cuatro secretos de Actions. `MANU_ANDROID_KEYSTORE_BASE64` contiene el archivo del almacén de claves codificado en base64. Los demás son `MANU_ANDROID_STORE_PASSWORD`, `MANU_ANDROID_KEY_ALIAS` y `MANU_ANDROID_KEY_PASSWORD`. En compilaciones locales usa esas tres variables de entorno y `MANU_ANDROID_KEYSTORE_PATH` con la ruta al archivo. Sin estas opciones, los APK se firman con la clave de depuración. Conserva una copia privada de la clave de distribución para firmar las siguientes versiones. [Firma de aplicaciones Android](https://developer.android.com/studio/publish/app-signing).
+
 ### iOS y macOS
 
 Se necesita macOS con Xcode y CocoaPods. Después de `flutter pub get --enforce-lockfile`, usa `flutter build ios --release --no-codesign` o `flutter build macos --release`. Los pasos para empaquetar y verificar la estructura están en [build-apple.yml](.github/workflows/build-apple.yml).
@@ -115,42 +119,6 @@ Desde **Iniciar sesión** puedes abrir el acceso con Google en tu navegador. En 
 **Mi cuenta** muestra el plan guardado en Cloudflare. Las cuentas comienzan con el plan Estándar y el servicio admite también el plan Premium.
 
 Las cuentas Estándar pueden abrir **Obtener Premium VIP** desde Perfil para consultar los beneficios y acceder a Ko-fi. Las personas sin sesión y las cuentas Estándar ven en Inicio una invitación que pueden abrir para ir a Perfil o cerrar desde la propia tarjeta.
-
-## Publicidad
-
-**Windows** se distribuye sin anuncios ni promoción en Inicio. **Linux y macOS** muestran una promoción propia de Premium VIP durante cinco segundos, con opción de omitirla. Para sustituirla por un video directo de patrocinador configura la variable pública `DESKTOP_AD_VIDEO_URL` con una URL HTTPS. Esta reproducción no genera impresiones de Unity. [Plataformas admitidas por Unity Ads](https://docs.unity.com/en-us/grow/ads/references/faq).
-
-Actions incluye los identificadores públicos del proyecto de cada plataforma. En **iOS**, el SDK nativo de Unity Ads se instala con CocoaPods. Puedes cambiar los valores mediante `UNITY_ADS_IOS_GAME_ID` y `UNITY_ADS_IOS_REWARDED_PLACEMENT_ID`. En **Android**, las variables equivalentes son `UNITY_ADS_ANDROID_GAME_ID` y `UNITY_ADS_ANDROID_REWARDED_PLACEMENT_ID`.
-
-En un Mac, para probar Unity Ads en iOS con la misma configuración que Actions, usa el siguiente comando. Sin los dos identificadores, las compilaciones locales de iOS muestran la promoción propia.
-
-```sh
-flutter build ios --release --no-codesign \
-  --dart-define=UNITY_ADS_IOS_GAME_ID=800542990 \
-  --dart-define=UNITY_ADS_IOS_REWARDED_PLACEMENT_ID=Manu_Anime_IOS \
-  --dart-define=UNITY_ADS_TEST_MODE=true
-```
-
-Las variables de compilación se configuran en **Settings → Secrets and variables → Actions → Variables** o localmente mediante `--dart-define=NOMBRE=valor`. Los valores se incluyen en el binario. No introduzcas credenciales, API keys ni enlaces privados. En Actions, `UNITY_ADS_ANDROID_TEST_MODE` y `UNITY_ADS_IOS_TEST_MODE` permiten elegir el modo por plataforma y prevalecen sobre `UNITY_ADS_TEST_MODE`. El modo predeterminado en ambas plataformas es de prueba.
-
-### Compilación local de Android
-
-Manu Anime usa directamente el SDK de Unity Ads. En el [panel de Unity Ads Monetization](https://docs.unity.com/en-us/grow/ads/process-overview), copia el **Game ID** de Android y el **Placement ID** de un anuncio **Rewarded** habilitado para integración directa. Usa los identificadores del proyecto de Manu Anime asociado a `app.manuanime.manu_anime`.
-
-Compila el APK de prueba para ARMv7 y ARM64 con estos valores:
-
-```powershell
-flutter build apk --release --target-platform android-arm,android-arm64 `
-  --dart-define=UNITY_ADS_ANDROID_GAME_ID=TU_GAME_ID_DE_ANDROID `
-  --dart-define=UNITY_ADS_ANDROID_REWARDED_PLACEMENT_ID=TU_PLACEMENT_ID `
-  --dart-define=UNITY_ADS_TEST_MODE=true
-```
-
-Las compilaciones locales de Android sin ambos identificadores tienen desactivados los anuncios. Antes de usar `UNITY_ADS_TEST_MODE=false`, confirma con Unity que la ubicación sea compatible con el SDK directo y que admita el canal de distribución elegido. [Integración y ubicaciones de Unity Ads](https://docs.unity.com/en-us/grow/ads/mediation/unity-ads-in-mediation) · [Estado de Waterfall](https://docs.unity.com/en-us/grow/dashboard/waterfalls)
-
-Para firmar los APK con una clave de distribución estable, configura los cuatro secretos de Actions. `MANU_ANDROID_KEYSTORE_BASE64` contiene el archivo del almacén de claves codificado en base64. Los demás son `MANU_ANDROID_STORE_PASSWORD`, `MANU_ANDROID_KEY_ALIAS` y `MANU_ANDROID_KEY_PASSWORD`. En compilaciones locales usa esas tres variables de entorno y `MANU_ANDROID_KEYSTORE_PATH` con la ruta al archivo. Sin estas opciones, los APK se firman con la clave de depuración. Conserva una copia privada de la clave de distribución para firmar las siguientes versiones. [Firma de aplicaciones Android](https://developer.android.com/studio/publish/app-signing).
-
-Cuando hay publicidad habilitada, se ofrece a invitados y cuentas Estándar al elegir un servidor. Completar un anuncio habilita ese episodio durante la visita al reproductor. Si el servicio no entrega un anuncio, la reproducción continúa. Las cuentas Premium, las salas, las descargas y el avance automático quedan fuera de este flujo.
 
 ## Ilustración
 

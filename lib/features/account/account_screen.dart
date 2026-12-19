@@ -176,7 +176,6 @@ class _AccountScreenState extends State<AccountScreen>
           children: [
             for (final (icon, benefit) in const [
               (Icons.verified_outlined, 'Cuenta Verificada'),
-              (Icons.play_circle_outline_rounded, 'Ver sin anuncios'),
               (Icons.meeting_room_outlined, 'Crear salas personalizadas'),
             ])
               Padding(

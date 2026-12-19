@@ -54,11 +54,12 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    final title = find.text('¿Quieres ver sin anuncios?');
+    final title = find.text('¿Te gustaría apoyar el proyecto?');
     final standard = account('standard-account', 'standard');
     final guest = account('guest', 'standard', signedIn: false);
     await show(guest);
     expect(title, findsOneWidget);
+    expect(find.text('Conviértete en VIP'), findsOneWidget);
     await tester.tap(title);
     expect(profileOpens, 1);
     await tester.tap(find.byTooltip('Cerrar invitación a VIP'));

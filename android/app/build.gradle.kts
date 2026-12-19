@@ -81,7 +81,3 @@ kotlin {
 flutter {
     source = "../.."
 }
-
-dependencies {
-    implementation("com.unity3d.ads:unity-ads:4.22.0")
-}
